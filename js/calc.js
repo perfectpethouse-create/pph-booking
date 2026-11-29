@@ -77,11 +77,19 @@ export function computeBooking(booking) {
     beforeBillDiscount, booking.billDiscountType || 'percent', booking.billDiscountValue);
   const grandTotal = round2(Math.max(0, beforeBillDiscount - billDiscountAmount));
 
-  const depositPct = booking.depositPct == null ? 50 : Number(booking.depositPct);
+  // มัดจำแบบระบุบาท (depositFixed) ชนะ % — ใช้ตอนลูกค้าโอนมาแล้วแต่ยอดเปลี่ยน (เลื่อนวัน/เพิ่มคืน)
+  // ยอดที่โอนแล้วต้องคงเดิม · เกินยอดทั้งหมดก็ตัดไว้ที่ยอดทั้งหมด (คงเหลือไม่ติดลบ)
+  const fixed = booking.depositFixed === '' || booking.depositFixed == null ? null : Number(booking.depositFixed);
   // ปัดมัดจำเป็นบาทเต็ม (ร้านเก็บเงินจริงไม่มีเศษสตางค์) แล้วให้ยอดคงเหลือ
   // เป็นส่วนต่างที่เหลือ → มัดจำ + คงเหลือ = ยอดทั้งหมด เป๊ะเสมอ ไม่มีบาทหาย
   // เช่น ยอด 9,651 → มัดจำ 4,826 + คงเหลือ 4,825 (ไม่ใช่ 4,825.5 ทั้งคู่)
-  const depositAmount = Math.round(grandTotal * depositPct / 100);
+  const depositAmount = fixed != null && fixed >= 0
+    ? Math.min(Math.round(fixed), Math.round(grandTotal))
+    : Math.round(grandTotal * (booking.depositPct == null ? 50 : Number(booking.depositPct)) / 100);
+  // ระบุบาท → % ที่แสดงบนการ์ด/ใบเสร็จคิดย้อนจากยอดจริง (ไม่งั้นการ์ดเขียน "มัดจำ 50%" แต่ยอดไม่ใช่ 50%)
+  const depositPct = fixed != null && fixed >= 0
+    ? (grandTotal ? Math.round(depositAmount / grandTotal * 100) : 0)
+    : (booking.depositPct == null ? 50 : Number(booking.depositPct));
   const balanceDue = round2(grandTotal - depositAmount); // จ่ายเพิ่มวันเข้าพัก
 
   const lineDiscounts = round2(lineItems.reduce((s, li) => s + li.discountAmount, 0));

@@ -485,7 +485,17 @@ export function openBookingForm(existing) {
       })) : [];
     const inTimeField = field('เวลาเข้า', draft.checkInTime, v => draft.checkInTime = v, { type: 'time' });
     const outTimeField = field('เวลาออก', draft.checkOutTime, v => draft.checkOutTime = v, { type: 'time' });
-    const depPctField = field('มัดจำ (%)', draft.depositPct, v => { draft.depositPct = Number(v) || 0; pctEdited = true; refreshSummary(); }, { type: 'number', min: 0, max: 100 });
+    // มัดจำ: พิมพ์ % หรือพิมพ์บาทก็ได้ · ช่องบาทมีค่า = ใช้บาท (เช่น ลูกค้าโอนแล้ว ยอดเปลี่ยนเพราะเลื่อนวัน)
+    // พิมพ์ % ใหม่ = ล้างช่องบาท กลับไปคิดตาม %
+    const depPctField = field('มัดจำ (%)', draft.depositFixed != null && draft.depositFixed !== '' ? '' : draft.depositPct, v => {
+      draft.depositPct = Number(v) || 0; draft.depositFixed = null; depBahtInp.value = ''; pctEdited = true; refreshSummary();
+    }, { type: 'number', min: 0, max: 100 });
+    const depBahtField = field('หรือ มัดจำเป็นบาท (ยอดที่ลูกค้าโอนแล้ว)', draft.depositFixed ?? '', v => {
+      draft.depositFixed = v === '' ? null : Math.max(0, Number(v) || 0);
+      depPctField.querySelector('input').value = draft.depositFixed == null ? draft.depositPct : '';
+      pctEdited = true; refreshSummary();
+    }, { type: 'number', min: 0, step: 1, inputmode: 'numeric', placeholder: 'เว้นว่าง = คิดตาม %' });
+    const depBahtInp = depBahtField.querySelector('input');
 
     // ── รายการห้อง ──
     const itemsWrap = el('div', {});
@@ -742,11 +752,13 @@ export function openBookingForm(existing) {
     const recStatus = labeled('สถานะบันทึก', selectEl(RECORD_STATUSES.map(x => [x, x]), draft.recordStatus, v => draft.recordStatus = v));
     // ตัวเลือกที่ไม่ค่อยแตะ → พับไว้ · มีค่าที่ไม่ใช่ค่าเริ่มต้น = เปิดค้าง จะได้ไม่มีส่วนลดซ่อนอยู่โดยไม่เห็น
     const defaultPct = isDaycareOnly(draft) ? DAYCARE_DEPOSIT_PCT : (s?.depositPctDefault ?? 50);
-    const moreOpen = Number(draft.billDiscountValue) > 0 || Number(draft.depositPct) !== Number(defaultPct);
+    const moreOpen = Number(draft.billDiscountValue) > 0 || Number(draft.depositPct) !== Number(defaultPct)
+      || (draft.depositFixed != null && draft.depositFixed !== '');
     const more = el('details', { class: 'bf-more', open: moreOpen ? '' : null }, [
-      el('summary', { text: 'ตัวเลือกเพิ่มเติม · ส่วนลดทั้งบิล · % มัดจำ · สถานะบันทึก' }),
+      el('summary', { text: 'ตัวเลือกเพิ่มเติม · ส่วนลดทั้งบิล · มัดจำ (% / บาท) · สถานะบันทึก' }),
       el('div', { class: 'row' }, [labeled('ส่วนลดทั้งบิล — ชนิด', billDiscType), labeled('ส่วนลดทั้งบิล — จำนวน', billDiscVal)]),
-      el('div', { class: 'row' }, [depPctField, recStatus]),
+      el('div', { class: 'row' }, [depPctField, depBahtField]),
+      el('div', { class: 'row' }, [recStatus]),
     ]);
     const notesInp = el('textarea', { placeholder: 'พันธุ์ / น้ำหนัก / อาการสุขภาพ / เงื่อนไขพิเศษ' });
     notesInp.value = draft.notes || '';
