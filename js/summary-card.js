@@ -263,6 +263,7 @@ export function buildAppointmentCard(a) {
 
   const addOnTotal = addOnTotalOf(a);
   if (a.customerName) push('ชื่อลูกค้า', a.customerName);
+  if (a.phone) push('เบอร์โทร', a.phone);
   if (multi) {
     // แจกแจงรายตัว: ชื่อน้อง → บริการ + ราคาต่อตัว · รายละเอียดไซส์/ขน · บริการเสริม (ถ้ามี)
     pets.forEach((pet, i) => {
@@ -324,6 +325,7 @@ export function buildAppointmentText(a) {
   const L = [];
   L.push(`🐾 ยืนยันการจองคิว — ${s?.shopInfo?.name || 'Perfect Pet House'}`);
   if (a.customerName) L.push(`ชื่อลูกค้า: ${a.customerName}`);
+  if (a.phone) L.push(`เบอร์โทร: ${a.phone}`);
   const addOnTotal = addOnTotalOf(a);
   const addOnLine = (pet) => {
     const ad = describeAddOn(pet);
