@@ -90,6 +90,11 @@ export const LATE_CHECKOUT_GRACE_MIN = 30; // เลทได้ 30 นาที
 export function daycarePrice(pet, size) {
   return DAYCARE_PRICES[pet]?.[size] || 0;
 }
+// รายชั่วโมง: 3 ชม.แรก + ชม.ถัดไป (เศษปัดขึ้น) · ไม่เกินราคาเหมาวัน
+export function daycareHourlyPrice(pet, size, hours) {
+  const extra = Math.max(0, Math.ceil((Number(hours) || 0) - 3));
+  return Math.min((DAYCARE_FIRST3H[pet]?.[size] || 0) + extra * DAYCARE_EXTRA_HOUR, daycarePrice(pet, size));
+}
 
 // ─── ตารางราคาอาบน้ำ/ตัดขน (Grooming) ───
 // อ้างอิง perfect-pet-house-context.md (จากโปสเตอร์จริง อัปเดต 22 มิ.ย. 2569)

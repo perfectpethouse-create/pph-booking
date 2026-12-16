@@ -7,7 +7,7 @@ import { computeBooking, computeAddOn, computeLineItem, formatBaht, nightsBetwee
 import {
   PET_TYPES, DEPOSIT_STATUSES, RECORD_STATUSES, VIP_PROMO_PRICE, VIP_CAT_PROMO_PRICE,
   FIXED_ADDONS, GROOMING_SIZES, COAT_TYPES, groomingPrice,
-  DAYCARE_SIZES, daycarePrice,
+  DAYCARE_SIZES, daycarePrice, daycareHourlyPrice,
   longStayPct, VIP_HIGH_SEASON,
   PAYMENT_METHODS, DEFAULT_DEPOSIT_METHOD, HEARD_FROM,
 } from './config-shop.js';
@@ -618,7 +618,7 @@ export function openBookingForm(existing) {
     draft.addOns.forEach((a, idx) => addonsWrap.appendChild(addonRow(a, idx)));
     // แตะครั้งเดียวได้รายการชนิดที่ถูกเลย (เดิมต้องกดเพิ่ม แล้วไปเปลี่ยนชนิดในดรอปดาวน์อีกที)
     const addonChips = el('div', { class: 'bf-chips' }, [
-      ['bath', 'อาบน้ำ'], ['groom', 'อาบน้ำตัดขน'], ['daycare', 'Day Care'], ['custom', 'อื่น ๆ'],
+      ['bath', 'อาบน้ำ'], ['groom', 'อาบน้ำตัดขน'], ['daycare', 'Day Care'], ['daycare:hr', 'Day Care 3 ชม.'], ['custom', 'อื่น ๆ'],
     ].map(([key, text]) => {
       const b = el('button', { type: 'button', class: 'bf-chip', html: icons.plus + escapeHtml(text) });
       b.onclick = () => { const a = {}; applyAddonKind(a, key); draft.addOns.push(a); rerender(); };
@@ -628,7 +628,7 @@ export function openBookingForm(existing) {
     // ตั้งค่ารายการบริการตามชนิดที่เลือก (ล้างค่าเก่าที่ไม่เกี่ยวออก)
     function applyAddonKind(a, key) {
       const nights = nightsBetween(draft.checkIn, draft.checkOut) || Number(draft.lineItems[0]?.nights) || 1;
-      delete a.price; delete a.pet; delete a.size; delete a.coat; delete a.unit;
+      delete a.price; delete a.pet; delete a.size; delete a.coat; delete a.unit; delete a.hours;
       if (key === 'bath' || key === 'groom') {
         const pet = draft.lineItems[0]?.petType || 'dog';
         Object.assign(a, {
@@ -642,6 +642,14 @@ export function openBookingForm(existing) {
           kind: 'daycare', name: 'Day Care เหมาวัน',
           pet, size: 'm', qty: 1, unit: 'วัน',
           unitPrice: daycarePrice(pet, 'm'),
+        });
+      } else if (key === 'daycare:hr') {
+        // kind ยังเป็น daycare → นับคิว Day Care / มัดจำ 100% เหมือนเหมาวัน · qty = จำนวนตัว
+        const pet = draft.lineItems[0]?.petType || 'dog';
+        Object.assign(a, {
+          kind: 'daycare', name: 'Day Care 3 ชม.', hours: 3,
+          pet, size: 'm', qty: 1, unit: 'ตัว',
+          unitPrice: daycareHourlyPrice(pet, 'm', 3),
         });
       } else if (key.startsWith('fixed:')) {
         const f = FIXED_ADDONS.find(f => f.name === key.slice(6));
@@ -659,6 +667,7 @@ export function openBookingForm(existing) {
     }
 
     function addonKindKey(a) {
+      if (a.kind === 'daycare' && a.hours) return 'daycare:hr';
       if (a.kind === 'bath' || a.kind === 'groom' || a.kind === 'daycare') return a.kind;
       if (a.kind === 'fixed') return 'fixed:' + a.name;
       if (a.kind === 'svc') return 'svc:' + a.name;
@@ -673,6 +682,7 @@ export function openBookingForm(existing) {
         ['bath', 'อาบน้ำ (ราคาตามไซส์)'],
         ['groom', 'อาบน้ำตัดขน (ราคาตามไซส์)'],
         ['daycare', 'Day Care เหมาวัน (ราคาตามไซส์)'],
+        ['daycare:hr', 'Day Care 3 ชม.แรก (+50/ชม.ถัดไป)'],
         ...FIXED_ADDONS.map(f => ['fixed:' + f.name, `${f.name} (${f.unitPrice}/${f.unit})`]),
         ...addonOpts.map(o => ['svc:' + o.name, o.name]),
         // ใบเก่าที่ใช้บริการซึ่งถูกลบออกจากหน้าตั้งค่าแล้ว → ยังโชว์ชื่อเดิม ไม่ให้ดรอปดาวน์เด้งไปข้อแรก
@@ -704,16 +714,24 @@ export function openBookingForm(existing) {
         controls.push(labeled('สัตว์', petSel), labeled('ไซส์', sizeSel), labeled('ขน', coatSel), labeled('จำนวน (ตัว)', qtyInp), el('div', { class: 'field', style: 'margin:0' }, [el('label', { text: 'ราคา' }), priceTag]));
       } else if (a.kind === 'daycare') {
         // Day Care: ไซส์คนละชุดกับ grooming (S-XL) ราคาเหมาวันจากตารางร้าน
-        const recalc = () => { a.unitPrice = daycarePrice(a.pet, a.size); };
+        const hourly = !!a.hours;
+        const per = hourly ? 'ตัว' : 'วัน';
+        const recalc = () => { a.unitPrice = hourly ? daycareHourlyPrice(a.pet, a.size, a.hours) : daycarePrice(a.pet, a.size); };
+        const showPrice = () => { priceTag.textContent = `฿${a.unitPrice.toLocaleString('th-TH')}/${per}`; refreshRow(); };
         const petSel = selectEl(PET_TYPES.map(p => [p.id, p.label]), a.pet, v => {
           a.pet = v;
           if (!DAYCARE_SIZES[v].some(x => x.id === a.size)) a.size = 'm';
           recalc(); rerender();
         });
-        const sizeSel = selectEl(DAYCARE_SIZES[a.pet].map(x => [x.id, x.label]), a.size, v => { a.size = v; recalc(); priceTag.textContent = `฿${a.unitPrice.toLocaleString('th-TH')}/วัน`; refreshRow(); });
+        const sizeSel = selectEl(DAYCARE_SIZES[a.pet].map(x => [x.id, x.label]), a.size, v => { a.size = v; recalc(); showPrice(); });
         const qtyInp = numInput(a.qty, v => { a.qty = v; refreshRow(); }, '', 1);
-        const priceTag = el('span', { class: 'addon-unit-price', text: `฿${(a.unitPrice || 0).toLocaleString('th-TH')}/วัน` });
-        controls.push(labeled('สัตว์', petSel), labeled('ไซส์', sizeSel), labeled('จำนวน (วัน)', qtyInp), el('div', { class: 'field', style: 'margin:0' }, [el('label', { text: 'ราคา' }), priceTag]));
+        const priceTag = el('span', { class: 'addon-unit-price', text: `฿${(a.unitPrice || 0).toLocaleString('th-TH')}/${per}` });
+        controls.push(labeled('สัตว์', petSel), labeled('ไซส์', sizeSel));
+        if (hourly) {
+          const hrInp = numInput(a.hours, v => { a.hours = Math.max(v, 1); a.name = `Day Care ${a.hours} ชม.`; recalc(); showPrice(); }, '', 1);
+          controls.push(labeled('ชั่วโมง', hrInp));
+        }
+        controls.push(labeled(`จำนวน (${per})`, qtyInp), el('div', { class: 'field', style: 'margin:0' }, [el('label', { text: 'ราคา' }), priceTag]));
       } else if (a.kind === 'fixed') {
         const qtyInp = numInput(a.qty, v => { a.qty = v; refreshRow(); }, '', 1);
         const priceTag = el('span', { class: 'addon-unit-price', text: `฿${(a.unitPrice || 0).toLocaleString('th-TH')}/${a.unit}` });
