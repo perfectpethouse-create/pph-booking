@@ -1550,6 +1550,13 @@ body.modal-open { overflow: hidden; }
   .m-free small { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 3px; }
   .m-free.z { color: #C0281C; }
   .m-free.z small { color: #C0281C; }
+  /* ทุกห้อง: ว่างสุนัข | ว่างแมว ในแถวเดียว (สีเดียวกับชิปสัตว์ในปฏิทิน) */
+  .m-free-pair { display: flex; gap: 14px; flex-shrink: 0; }
+  .m-free-pet { display: inline-flex; align-items: baseline; gap: 2px; }
+  .m-free-pet i { display: inline-flex; align-self: center; margin-right: 3px; }
+  .m-free-pet i svg { width: 16px; height: 16px; }
+  .m-free-pair .m-free-pet:first-child i { color: #0A63C9; }
+  .m-free-pair .m-free-pet:last-child i { color: #8A38B8; }
 }
 
 /* ═══ ฟอร์มการจองแบบเต็มจอ (มือถือ) — bookings.js openBookingForm (.modal--full) ═══

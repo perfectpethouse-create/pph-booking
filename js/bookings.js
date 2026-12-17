@@ -3,7 +3,7 @@
 // ═══════════════════════════════════════════════════════════════
 import { listen, save, remove } from './db.js';
 import { el, toast, openModal, confirmDialog, getSettings, currentUser, escapeHtml, isStaff, bfGroup, chipGroup } from './ui.js';
-import { computeBooking, computeAddOn, computeLineItem, formatBaht, nightsBetween, todayISO, addDaysISO, owedOf, isDaycareOnly, DAYCARE_DEPOSIT_PCT } from './calc.js';
+import { computeBooking, computeAddOn, computeLineItem, formatBaht, nightsBetween, todayISO, addDaysISO, owedOf, isDaycareOnly, DAYCARE_DEPOSIT_PCT, overbookedNights } from './calc.js';
 import {
   PET_TYPES, DEPOSIT_STATUSES, RECORD_STATUSES, VIP_PROMO_PRICE, VIP_CAT_PROMO_PRICE,
   FIXED_ADDONS, GROOMING_SIZES, COAT_TYPES, groomingPrice,
@@ -354,7 +354,16 @@ export function openBookingForm(existing) {
       stickyDeposit.textContent = `มัดจำ ${formatBaht(b.depositAmount)}`;
       refreshPromo();
       refreshVaccine();
+      refreshOverbook();
     };
+    // ห้องเต็ม: เตือนทันทีที่เลือกวัน/ห้องแล้วเกินความจุ (ตอนบันทึกถามยืนยันอีกรอบใน doSave)
+    const overBanner = el('div', { class: 'promo-banner warn hidden', role: 'alert' });
+    function refreshOverbook() {
+      const t = overbookText(overbookedNights(draft, _allBookings, getSettings()?.roomCapacity));
+      overBanner.innerHTML = t ? `${icons.alert}<span class="promo-text"></span>` : '';
+      if (t) overBanner.querySelector('.promo-text').textContent = t;
+      overBanner.classList.toggle('hidden', !t);
+    }
 
     // ป้าย "N คืน" ระหว่างวันเข้า-ออก — เห็นทันทีว่านับคืนถูกไหมก่อนดูยอดเงิน
     const nightsBadge = el('span', { class: 'nights-badge' });
@@ -847,7 +856,7 @@ export function openBookingForm(existing) {
           el('div', { class: 'bf-chips bf-quick' }, [...dayChips, nightChips.length ? el('span', { class: 'bf-sep' }) : null, ...nightChips].filter(Boolean)),
           el('div', { class: 'row' }, [inTimeField, outTimeField])),
         bfGroup('ห้องพัก', null,
-          itemsWrap, addItemBtn, promoBanner),
+          overBanner, itemsWrap, addItemBtn, promoBanner),
         bfGroup('บริการเสริม', null,
           addonsWrap, addonChips),
         bfGroup('มัดจำ owner-only', null,
@@ -926,6 +935,9 @@ async function doSave(draft, isNew, modal) {
     if (!draft.checkOut || draft.checkOut < draft.checkIn) draft.checkOut = draft.checkIn;
   }
 
+  const over = overbookText(overbookedNights(draft, _allBookings, getSettings()?.roomCapacity));
+  if (over && !await confirmDialog(`${over} — ยังจะบันทึกต่อไหม?`, { okText: 'บันทึกต่อ' })) return;
+
   const b = computeBooking(draft);
   const rec = {
     ...draft,
@@ -941,6 +953,16 @@ async function doSave(draft, isNew, modal) {
   toast(isNew ? 'บันทึกการจองแล้ว' : 'อัปเดตแล้ว');
   // ฟังก์ชัน D: บันทึกแล้วเปิดการ์ดส่งลูกค้าทันที (ส่ง Line ต่อได้เลย)
   openCardPreview(rec, true); // savedMode → มีปุ่ม "เสร็จแล้ว" ให้กลับหน้ารายการจอง
+}
+
+// "Deluxe Room (สุนัข) เต็มคืน 24, 25 ธ.ค. — มี 3 ห้อง จะใช้ 4" · ไม่มีคืนเกิน = ''
+function overbookText(over) {
+  const s = getSettings();
+  return over.map(o => {
+    const ds = o.dates.slice(0, 4).map(d => shortDate(d.iso)).join(', ') + (o.dates.length > 4 ? ` และอีก ${o.dates.length - 4} คืน` : '');
+    const max = Math.max(...o.dates.map(d => d.used));
+    return `${s?.roomPrices?.[o.roomType]?.label || o.roomType} (${o.pet === 'cat' ? 'แมว' : 'สุนัข'}) เต็มคืน ${ds} — มี ${o.cap} ห้อง จะใช้ ${max}`;
+  }).join(' · ');
 }
 
 async function upsertCustomer(draft) {

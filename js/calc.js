@@ -2,6 +2,7 @@
 // calc.js — สูตรคำนวณทั้งหมด (pure functions ไม่ยุ่งกับ DB/หน้าจอ)
 // อิงจากตารางจริง เช่น แถว 4: 790 × 2 × 3 − 600 = 4,140 · มัดจำ 2,070
 // ═══════════════════════════════════════════════════════════════
+import { capacityOf } from './config-shop.js';
 
 // ปัดเป็นทศนิยม 2 ตำแหน่งแบบปลอดภัย (กัน floating point เพี้ยน)
 export function round2(n) {
@@ -180,4 +181,28 @@ export function addDaysISO(iso, n) {
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
+}
+
+// คืนที่ "ห้องประเภทนี้ของสุนัข/แมว" จะเกินความจุถ้าบันทึกใบนี้ (นับแบบเดียวกับปฏิทินห้องว่าง)
+// ใบยกเลิก/ใบตัวเอง (กำลังแก้) ไม่นับ · ประเภทห้องที่ยังไม่ตั้งความจุ = ไม่เช็ก
+// คืนค่า [{ roomType, pet, cap, dates: [{ iso, used }] }] — used = รวมใบนี้แล้ว
+export function overbookedNights(draft, bookings, capacity = {}) {
+  const key = li => `${li.roomType}|${li.petType || 'dog'}`;
+  const mine = {};
+  (draft.lineItems || []).forEach(li => { mine[key(li)] = (mine[key(li)] || 0) + (Number(li.rooms) || 0); });
+  const others = (bookings || []).filter(b => b.id !== draft.id && b.depositStatus !== 'ยกเลิก' && b.checkIn && b.checkOut);
+  const out = [];
+  for (const [k, n] of Object.entries(mine)) {
+    const [roomType, pet] = k.split('|');
+    if (!n || capacity?.[roomType] == null) continue;
+    const cap = capacityOf(capacity, roomType, pet);
+    const dates = [];
+    eachDate(draft.checkIn, draft.checkOut, iso => {
+      const used = n + others.filter(b => b.checkIn <= iso && iso < b.checkOut)
+        .reduce((s, b) => s + (b.lineItems || []).filter(li => key(li) === k).reduce((t, li) => t + (Number(li.rooms) || 0), 0), 0);
+      if (used > cap) dates.push({ iso, used });
+    });
+    if (dates.length) out.push({ roomType, pet, cap, dates });
+  }
+  return out;
 }

@@ -263,12 +263,14 @@ function buildMobileCalendar(getBookings, reg) {
     const roomTypes = Object.keys(s?.roomPrices || {});
     const occ = occupancy();
     const today = todayISO();
-    const capOf = (rt) => capacityOf(cap, rt, pet || undefined);
-    const usedOf = (iso, rt) => Object.entries(occ[iso] || {}).reduce((sum, [k, n]) => {
+    // ap = ชนิดสัตว์ที่จะนับ (ไม่ส่ง = ตามชิปที่เลือก · '' = รวมทุกสัตว์)
+    const capOf = (rt, ap = pet) => capacityOf(cap, rt, ap || undefined);
+    const usedOf = (iso, rt, ap = pet) => Object.entries(occ[iso] || {}).reduce((sum, [k, n]) => {
       const [r, p] = k.split('|');
-      return (r === rt && (!pet || p === pet)) ? sum + n : sum;
+      return (r === rt && (!ap || p === ap)) ? sum + n : sum;
     }, 0);
-    const freeOf = (iso) => roomTypes.reduce((sum, rt) => sum + (capOf(rt) - usedOf(iso, rt)), 0);
+    // นับแยกสัตว์แล้วค่อยรวม — ห้องแมวว่างไม่ได้ชดเชยห้องสุนัขที่จองเกิน
+    const freeOf = (iso, ap = pet) => roomTypes.reduce((sum, rt) => sum + Math.max(capOf(rt, ap) - usedOf(iso, rt, ap), 0), 0);
     const totalCap = roomTypes.reduce((sum, rt) => sum + capOf(rt), 0);
 
     node.innerHTML = '';
@@ -326,16 +328,22 @@ function buildMobileCalendar(getBookings, reg) {
     ]));
 
     // ── รายละเอียดวันที่เลือก ──
-    const free = freeOf(selected);
+    const freeTxt = (n) => n <= 0 ? 'เต็ม' : `ว่าง ${n} ห้อง`;
     node.appendChild(el('div', { class: 'm-sec' }, [
-      el('h3', { text: `${longDate(selected)} · ${free <= 0 ? 'เต็ม' : `ว่าง ${free} ห้อง`}` }),
+      el('h3', { text: `${longDate(selected)} · ` + (pet ? freeTxt(freeOf(selected))
+        : [['dog', 'สุนัข'], ['cat', 'แมว']].map(([p, t]) => { const n = freeOf(selected, p); return n <= 0 ? `${t}เต็ม` : `${t}ว่าง ${n}`; }).join(' · ')) }),
     ]));
     const guests = getBookings().filter(b => b.depositStatus !== 'ยกเลิก' && b.checkIn && b.checkOut)
       .filter(b => (b.checkIn <= selected && selected < b.checkOut) || b.checkOut === selected)
       .filter(b => !pet || b.lineItems.some(li => (li.petType || 'dog') === pet));
+    // ช่องว่างของสัตว์ 1 ชนิด: ตัวเลข + "ว่าง/เต็ม" (ทุกห้อง = มีไอคอนสุนัข/แมวนำหน้า)
+    const freeCell = (rt, ap, icon) => {
+      const f = capOf(rt, ap) - usedOf(selected, rt, ap);
+      return el('span', { class: 'm-free' + (f <= 0 ? ' z' : '') + (icon ? ' m-free-pet' : '') },
+        [...(icon ? [el('i', { html: icon })] : []), String(Math.max(f, 0)), el('small', { text: f <= 0 ? 'เต็ม' : 'ว่าง' })]);
+    };
     node.appendChild(el('div', { class: 'm-list' }, roomTypes.map(rt => {
       const c = capOf(rt);
-      const f = c - usedOf(selected, rt);
       const ins = guests.filter(b => b.checkIn === selected && b.lineItems.some(li => li.roomType === rt)).length;
       const outs = guests.filter(b => b.checkOut === selected && b.lineItems.some(li => li.roomType === rt)).length;
       return el('div', { class: 'm-rt' }, [
@@ -343,7 +351,7 @@ function buildMobileCalendar(getBookings, reg) {
           el('b', { text: s?.roomPrices?.[rt]?.label || rt }),
           el('small', { text: [ins ? `เข้า ${ins}` : '', outs ? `ออก ${outs}` : ''].filter(Boolean).join(' · ') || `ความจุ ${c} ห้อง` }),
         ]),
-        el('span', { class: 'm-free' + (f <= 0 ? ' z' : '') }, [String(Math.max(f, 0)), el('small', { text: f <= 0 ? 'เต็ม' : 'ว่าง' })]),
+        pet ? freeCell(rt, pet) : el('div', { class: 'm-free-pair' }, [freeCell(rt, 'dog', icons.dog), freeCell(rt, 'cat', icons.cat)]),
       ]);
     })));
 
