@@ -8,7 +8,7 @@ import { groomServiceOf, groomServiceLabel, petCountOf, exerciseZoneLabel, capac
 import { shortDate, rangeOf } from './mobile-kit.js';
 import { matchCustomer, vaccineStatus } from './customers.js';
 import { icons } from './icons.js';
-import { runCheckin, runCollectBalance, runCheckout, runMarkDeposit } from './booking-actions.js';
+import { runCheckin, runCollectBalance, runCheckout, runMarkDeposit, runMarkRecorded } from './booking-actions.js';
 import { openBookingCockpit } from './booking-cockpit.js';
 import { mountNewsCard } from './announcements.js';
 import { createMobileHome } from './dashboard-mobile.js';
@@ -163,7 +163,7 @@ export function renderDashboard(container) {
       // ── ดูล่วงหน้า: เตรียมงานพรุ่งนี้ ──
       section(`พรุ่งนี้เข้าพัก · ${tmr} — เตรียมห้อง`, checkinTomorrow, 'พรุ่งนี้ไม่มีลูกค้าเข้าพัก', 'เก็บเพิ่ม', owedOf, icons.calendar),
       section(`พรุ่งนี้เช็คเอาท์ · ${tmr} — เตรียมเก็บยอด`, checkoutTomorrow, 'พรุ่งนี้ไม่มีลูกค้าออก', 'ยอดค้าง', owedOf, icons.calendar, 'notice'),
-      notRecorded.length ? section('ยังไม่ลงระบบ', notRecorded, '', 'ยอดรวม', b => b.grandTotal, icons.alert) : null,
+      notRecorded.length ? notRecordedSection(notRecorded) : null,
     ].filter(Boolean));
 
     sideBody.innerHTML = '';
@@ -318,6 +318,43 @@ export function renderDashboard(container) {
       return tr;
     });
     return dCard(ico, title, `${list.length} รายการ`, [table(['ลูกค้า', 'ห้อง', 'เข้า–ออก', `#${amountLabel}`, ...(mode ? ['#'] : [])], rows)]);
+  }
+
+  // "ยังไม่ลงระบบ" + ช่องติ๊ก/เลือกทั้งหมด → กดทีเดียวเปลี่ยนเป็น "ลงระบบ"
+  function notRecordedSection(list) {
+    const picked = new Set();
+    const markBtn = el('button', { class: 'btn sm primary', style: 'margin-left:auto', disabled: true });
+    const allBox = el('input', { type: 'checkbox', 'aria-label': 'เลือกทั้งหมด' });
+    const boxes = [];
+    const sync = () => {
+      markBtn.textContent = picked.size ? `ลงระบบแล้ว (${picked.size})` : 'ลงระบบแล้ว';
+      markBtn.disabled = !picked.size;
+      allBox.checked = picked.size === list.length;
+      allBox.indeterminate = picked.size > 0 && picked.size < list.length;
+    };
+    const rows = list.map(b => {
+      const box = el('input', { type: 'checkbox', 'aria-label': `เลือก ${b.customerName || ''}` });
+      box.onchange = () => { box.checked ? picked.add(b) : picked.delete(b); sync(); };
+      boxes.push(box);
+      const td = el('td', { style: 'width:36px' }, [box]);
+      td.onclick = (e) => e.stopPropagation(); // ติ๊กช่องไม่เปิดการ์ด
+      const tr = el('tr', { style: 'cursor:pointer' }, [
+        td, nameCell(b), el('td', { text: roomsDesc(b) }), el('td', { text: rangeOf(b) }),
+        el('td', { class: 'num', text: formatBaht(b.grandTotal) }),
+      ]);
+      tr.onclick = () => openBookingCockpit(b);
+      return tr;
+    });
+    allBox.onchange = () => {
+      boxes.forEach((x, i) => { x.checked = allBox.checked; allBox.checked ? picked.add(list[i]) : picked.delete(list[i]); });
+      sync();
+    };
+    markBtn.onclick = () => runMarkRecorded([...picked]);
+    sync();
+    const card = dCard(icons.alert, 'ยังไม่ลงระบบ', `${list.length} รายการ`, [table(['', 'ลูกค้า', 'ห้อง', 'เข้า–ออก', '#ยอดรวม'], rows)]);
+    card.querySelector('.d-card-h').appendChild(markBtn);
+    card.querySelector('thead th').appendChild(allBox);
+    return card;
   }
 }
 

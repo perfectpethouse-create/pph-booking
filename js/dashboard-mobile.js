@@ -8,7 +8,7 @@ import { DOW, dateOf, shortDate, longDate, rangeOf, roomsOf, isCat, roomsUsed } 
 import { formatBaht, todayISO, addDaysISO, nightsBetween, owedOf } from './calc.js';
 import { capacityOf, groomServiceOf, groomServiceLabel, exerciseZoneLabel } from './config-shop.js';
 import { icons, brandLogo } from './icons.js';
-import { runCheckin, runCheckout, runCollectBalance, runMarkDeposit } from './booking-actions.js';
+import { runCheckin, runCheckout, runCollectBalance, runMarkDeposit, runMarkRecorded } from './booking-actions.js';
 import { openBookingCockpit } from './booking-cockpit.js';
 import { checkoutNoticeControl } from './summary-card.js';
 import { resolvePetInfo } from './pet-info.js';
@@ -155,7 +155,7 @@ export function createMobileHome() {
 
     const notRecorded = active.filter(b => b.recordStatus === 'ยังไม่ลงระบบ');
     if (notRecorded.length) {
-      node.appendChild(sectionHead('ยังไม่ลงระบบ', notRecorded.length));
+      node.appendChild(sectionHead('ยังไม่ลงระบบ', notRecorded.length, 'ลงระบบครบแล้ว', () => runMarkRecorded(notRecorded)));
       node.appendChild(list(notRecorded, () => el('span', { class: 'pill yellow', text: 'ยังไม่ลง' }),
         b => `${roomsOf(b)} · ${range(b)}`));
     }

@@ -110,6 +110,14 @@ export async function runCollectBalance(b) {
   toast(`รับยอด ${formatBaht(owedOf(b))} จาก ${b.customerName} แล้ว (${method})`);
 }
 
+// ทำเครื่องหมาย "ลงระบบ" ทีละหลายรายการ — เขียนแค่ recordStatus (merge) ไม่ทับฟิลด์อื่น
+export async function runMarkRecorded(list) {
+  if (!list.length) return;
+  if (!await confirmDialog(`ทำเครื่องหมาย "ลงระบบแล้ว" ${list.length} รายการ?`, { okText: 'ลงระบบแล้ว' })) return;
+  await Promise.all(list.map(b => save('bookings', { id: b.id, recordStatus: 'ลงระบบ' })));
+  toast(`ลงระบบแล้ว ${list.length} รายการ`);
+}
+
 // เช็คเอาท์ — ถ้ายังค้างยอดต้องเก็บเงิน + ระบุช่องทาง ก่อนเช็คเอาท์
 export async function runCheckout(b) {
   const needPay = owedOf(b) > 0;
