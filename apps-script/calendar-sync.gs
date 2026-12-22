@@ -1,7 +1,7 @@
 /**
  * Perfect Pet House — ซิงก์คิวจากหลังบ้าน (pph-booking) เข้า Google Calendar ร้าน
  *
- * ทำงานเองทุก 10 นาที (ตั้งทริกเกอร์ด้วย installTrigger) แล้วทำ 3 อย่าง:
+ * ทำงานเองทุก 30 นาที (ตั้งทริกเกอร์ด้วย installTrigger) แล้วทำ 3 อย่าง:
  *   1) อ่านคิวจาก Firestore ของหลังบ้าน — อ่านอย่างเดียว ไม่แก้ข้อมูลในหลังบ้านเลย
  *        • ใบจองห้องพัก / Day Care          (bookings)
  *        • คิว Grooming / โซนออกกำลังกาย     (appointments)
@@ -34,7 +34,7 @@ var SYNC = {
   TIMED_APPOINTMENTS: false,      // true = คิว Grooming/ออกกำลังกายลงแบบมีเวลา (ดูหมายเหตุด้านบน)
   ADOPT_WEB_EVENTS: true,         // true = แทนที่อีเวนต์ที่เว็บจองสร้างไว้ เมื่อเจอใบเดียวกันในหลังบ้าน
   WEB_EVENT_MARK: 'สร้างอัตโนมัติจากระบบจองบนเว็บ',
-  TRIGGER_MINUTES: 10
+  TRIGGER_MINUTES: 30
 };
 // ═════════════════════════════════════════════
 
@@ -46,10 +46,10 @@ var GROOM_LABEL = { bath: 'อาบน้ำ', cut: 'ตัดขน', bathCut:
 // ▶ กดรันอันนี้ก่อน: ดูว่าจะสร้าง/แก้/ลบอะไรบ้าง โดยยังไม่เขียนปฏิทินจริง (ผลอยู่ใน "บันทึกการดำเนินการ")
 function previewSync() { return runSync_(true); }
 
-// ▶ ซิงก์จริง 1 รอบ (ทริกเกอร์เรียกอันนี้ทุก 10 นาที)
+// ▶ ซิงก์จริง 1 รอบ (ทริกเกอร์เรียกอันนี้ทุก 30 นาที)
 function syncNow() { return runSync_(false); }
 
-// ▶ ตั้งให้ซิงก์เองทุก 10 นาที (รันครั้งเดียวพอ)
+// ▶ ตั้งให้ซิงก์เองทุก 30 นาที (รันครั้งเดียวพอ)
 function installTrigger() {
   removeTrigger();
   ScriptApp.newTrigger('syncNow').timeBased().everyMinutes(SYNC.TRIGGER_MINUTES).create();
