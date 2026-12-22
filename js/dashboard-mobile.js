@@ -27,6 +27,7 @@ export function createMobileHome() {
   const node = el('div', { class: 'mhome' });
   let selected = todayISO();
   let last = null;
+  let pickedIds = new Set(); // ที่ติ๊กไว้ใน "ยังไม่ลงระบบ" — อยู่รอดตอนข้อมูลเรียลไทม์วาดหน้าใหม่
 
   function update(data) { last = data; draw(); }
 
@@ -154,11 +155,7 @@ export function createMobileHome() {
       : empty('ไม่มียอดค้าง'));
 
     const notRecorded = active.filter(b => b.recordStatus === 'ยังไม่ลงระบบ');
-    if (notRecorded.length) {
-      node.appendChild(sectionHead('ยังไม่ลงระบบ', notRecorded.length, 'ลงระบบครบแล้ว', () => runMarkRecorded(notRecorded)));
-      node.appendChild(list(notRecorded, () => el('span', { class: 'pill yellow', text: 'ยังไม่ลง' }),
-        b => `${roomsOf(b)} · ${range(b)}`));
-    }
+    if (notRecorded.length) node.append(...notRecordedSection(notRecorded));
 
     // ── คิวบริการของวันที่เลือก (เลื่อนแนวนอน) ──
     const q = appts.filter(a => a.date === day && a.status !== 'ยกเลิก')
@@ -174,6 +171,38 @@ export function createMobileHome() {
         ? (a.zone ? exerciseZoneLabel(a.zone) : `ระดับ ${a.level || '-'}`)
         : groomServiceLabel(groomServiceOf(a)) }),
     ]))));
+  }
+
+  // "ยังไม่ลงระบบ": ติ๊กทีละคน/เลือกทั้งหมด → ปุ่มลอยเหนือแถบเมนูโผล่เมื่อมีที่ติ๊ก
+  function notRecordedSection(items) {
+    const boxes = new Map(items.map(b => {
+      const box = el('input', { type: 'checkbox', 'aria-label': `เลือก ${b.customerName || ''}` });
+      box.checked = pickedIds.has(b.id);
+      box.onchange = sync;
+      return [b, box];
+    }));
+    const picked = () => items.filter(b => boxes.get(b).checked);
+    const head = sectionHead('ยังไม่ลงระบบ', items.length, 'เลือกทั้งหมด', () => {
+      const all = picked().length < items.length;
+      boxes.forEach(x => { x.checked = all; });
+      sync();
+    });
+    const markBtn = el('button', { class: 'm-act m-mark' });
+    markBtn.onclick = () => runMarkRecorded(picked());
+    function sync() {
+      const sel = picked();
+      pickedIds = new Set(sel.map(b => b.id));
+      head.querySelector('.m-link').textContent = sel.length === items.length ? 'ยกเลิกทั้งหมด' : 'เลือกทั้งหมด';
+      markBtn.textContent = `ลงระบบแล้ว (${sel.length})`;
+      markBtn.classList.toggle('hidden', !sel.length);
+    }
+    const rows = list(items, b => {
+      const tick = el('label', { class: 'm-tick' }, [boxes.get(b)]);
+      tick.onclick = (e) => e.stopPropagation(); // ติ๊กช่องไม่เปิดการ์ด
+      return tick;
+    }, b => `${roomsOf(b)} · ${range(b)}`);
+    sync();
+    return [head, el('div', {}, [rows, markBtn])];
   }
 
   function sectionHead(title, n, linkText, onLink) {

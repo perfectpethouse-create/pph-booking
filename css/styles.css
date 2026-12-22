@@ -843,7 +843,7 @@ body.modal-open { overflow: hidden; }
 .perm-row:hover { background: var(--fill); }
 /* กฎรวม input ด้านบนตั้ง appearance:none + padding ไว้สำหรับช่องกรอกข้อความ
    ถ้าไม่คืนค่าตรงนี้ checkbox จะกลายเป็นวงรีเปล่าที่มองไม่ออกว่าติ๊กอยู่หรือไม่ */
-.perm-row input[type="checkbox"], .d-tw input[type="checkbox"] {
+.perm-row input[type="checkbox"], .d-tw input[type="checkbox"], .m-tick input[type="checkbox"] {
   appearance: auto; -webkit-appearance: checkbox;
   width: 18px; height: 18px; min-width: 18px; flex-shrink: 0;
   padding: 0; border: none; border-radius: 0; margin-top: 1px;
@@ -1380,6 +1380,10 @@ body.modal-open { overflow: hidden; }
   .m-act:active { transform: scale(0.96); }
   .m-act.ghost { background: var(--accent-tint); color: var(--accent-dark); }
   .m-act.warn { background: var(--red-tint); color: #C0281C; }
+  .m-tick { width: 44px; height: 44px; margin-right: -8px; display: grid; place-items: center; flex-shrink: 0; cursor: pointer; }
+  .m-tick input[type="checkbox"] { width: 24px; height: 24px; margin: 0; }
+  /* ลอยเหนือแถบเมนูล่าง — รายการยาวแค่ไหนก็กดได้โดยไม่ต้องเลื่อนหา */
+  .m-mark { position: sticky; bottom: calc(100px + env(safe-area-inset-bottom)); display: block; width: 100%; margin-top: 10px; box-shadow: var(--shadow); }
   .m-done { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: #1E7A37; flex-shrink: 0; font-variant-numeric: tabular-nums; }
   .m-done svg { width: 16px; height: 16px; }
 

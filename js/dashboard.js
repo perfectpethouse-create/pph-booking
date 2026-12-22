@@ -28,6 +28,7 @@ export function renderDashboard(container) {
   // สลับด้วย CSS (.mhome / .dash-full) — ข้อมูลชุดเดียวกัน ฟังฐานข้อมูลครั้งเดียว
   const mobile = createMobileHome();
   let _newReqs = 0, _newForms = 0;
+  let pickedIds = new Set(); // ที่ติ๊กไว้ใน "ยังไม่ลงระบบ" — อยู่รอดตอนข้อมูลเรียลไทม์วาดหน้าใหม่
   let _bookings = []; // ประกาศก่อน listener ใดๆ — mock โหมดยิง callback ทันที
   const full = el('div', { class: 'dash-full' });
   container.append(mobile.node, full);
@@ -322,11 +323,12 @@ export function renderDashboard(container) {
 
   // "ยังไม่ลงระบบ" + ช่องติ๊ก/เลือกทั้งหมด → กดทีเดียวเปลี่ยนเป็น "ลงระบบ"
   function notRecordedSection(list) {
-    const picked = new Set();
+    const picked = new Set(list.filter(b => pickedIds.has(b.id)));
     const markBtn = el('button', { class: 'btn sm primary', style: 'margin-left:auto', disabled: true });
     const allBox = el('input', { type: 'checkbox', 'aria-label': 'เลือกทั้งหมด' });
     const boxes = [];
     const sync = () => {
+      pickedIds = new Set([...picked].map(b => b.id));
       markBtn.textContent = picked.size ? `ลงระบบแล้ว (${picked.size})` : 'ลงระบบแล้ว';
       markBtn.disabled = !picked.size;
       allBox.checked = picked.size === list.length;
@@ -334,6 +336,7 @@ export function renderDashboard(container) {
     };
     const rows = list.map(b => {
       const box = el('input', { type: 'checkbox', 'aria-label': `เลือก ${b.customerName || ''}` });
+      box.checked = picked.has(b);
       box.onchange = () => { box.checked ? picked.add(b) : picked.delete(b); sync(); };
       boxes.push(box);
       const td = el('td', { style: 'width:36px' }, [box]);
