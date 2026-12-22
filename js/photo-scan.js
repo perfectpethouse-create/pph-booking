@@ -1,13 +1,13 @@
 // ═══════════════════════════════════════════════════════════════
 // photo-scan.js — ให้ Gemini อ่านรูปใบเสร็จน้ำมัน / หน้าปัดไมล์ (Firebase AI Logic)
-//   • ปิดอยู่จนกว่าจะใส่ RECAPTCHA_SITE_KEY (วิธีเปิดอยู่ใน README-setup-th.md) — ฟอร์มกรอกเองได้เหมือนเดิม
+//   • ปิดได้โดยลบค่า RECAPTCHA_SITE_KEY ให้ว่าง (วิธีตั้งค่าอยู่ใน README-setup-th.md) — ฟอร์มกรอกเองได้เหมือนเดิม
 //   • คีย์นี้เป็นค่าสาธารณะ ใส่ในโค้ดได้ · ด่านกันคนนอกคือ App Check ที่ผูกกับโดเมนของร้าน
 //   • ผลที่ได้ต้องผ่าน clean* ใน mileage-calc.js ก่อนลงฟอร์มเสมอ
 // ═══════════════════════════════════════════════════════════════
 import { MODE } from './db.js';
 import { firebaseConfig } from './firebase-config.js';
 
-const RECAPTCHA_SITE_KEY = '';
+const RECAPTCHA_SITE_KEY = '6LeiI04uAAAAAI4GTmstxWpRiLKCeB2FhEtoxs-Y';
 const MODEL = 'gemini-4-hydrogen';
 // แยกเวอร์ชัน/แยก app จาก db.js: โมดูล AI ไม่มีใน 10.12.2 และ App Check จะได้ไม่ไปแตะการอ่านเขียนข้อมูลของทั้งแอป
 // shortcut: ไม่ได้แนบตัวตนผู้ล็อกอินไปกับคำขอ, ทำเพิ่มเมื่อจะเปิด authenticated-users mode ใน Firebase
