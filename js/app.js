@@ -26,6 +26,21 @@ import { openBookingForm } from './bookings.js';
 import { openAppointmentForm } from './appointments.js';
 import { openCustomerForm } from './customers.js';
 
+// หน้าเลขไมล์โหลดเมื่อเปิดเท่านั้น — หลังอัปเดตแอป เครื่องที่ยังแคชไฟล์เก่าปนใหม่จะพลาดแค่หน้านี้ ไม่ใช่ทั้งแอป
+const loadMileage = () => import('./mileage.js');
+function renderMileage(container) {
+  container.innerHTML = '<p class="muted" style="padding:30px;text-align:center">กำลังโหลด…</p>';
+  loadMileage().then(m => {
+    if (container.dataset.route !== 'mileage') return; // เปลี่ยนหน้าไปแล้วระหว่างโหลด
+    container.innerHTML = '';
+    m.renderMileage(container);
+  }).catch(err => {
+    console.error(err);
+    if (container.dataset.route !== 'mileage') return;
+    container.innerHTML = '<div class="card" style="text-align:center"><p>เปิดหน้าเลขไมล์ไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วโหลดแอปใหม่</p><button class="btn primary" onclick="location.reload()">โหลดใหม่</button></div>';
+  });
+}
+
 const ROUTES = {
   dashboard: renderDashboard,
   news: renderAnnouncements,
@@ -36,6 +51,7 @@ const ROUTES = {
   customers: renderCustomers,
   requests: renderBookingRequests,
   registrations: renderRegistrations,
+  mileage: renderMileage,
   reports: renderReports,
   settings: renderSettings,
   backup: renderBackup,
@@ -56,6 +72,7 @@ const NAV_ICONS = {
   customers: icons.paw,
   requests: icons.bookings,
   registrations: icons.inbox,
+  mileage: icons.car,
   reports: icons.chart,
   settings: icons.settings,
   backup: icons.backup,
@@ -214,6 +231,7 @@ const CREATE_ACTIONS = [
   { route: 'bookings', icon: 'bookings', title: 'เพิ่มการจองห้องพัก', sub: 'เลือกห้อง วันที่ มัดจำ', run: () => openBookingForm() },
   { route: 'appointments', icon: 'calendar', title: 'เพิ่มคิวบริการ', sub: 'Grooming หรือ ออกกำลังกาย', run: () => openAppointmentForm() },
   { route: 'customers', icon: 'users', title: 'เพิ่มลูกค้าใหม่', sub: 'ข้อมูลเจ้าของ + สัตว์เลี้ยง', run: () => openCustomerForm() },
+  { route: 'mileage', icon: 'car', title: 'บันทึกเลขไมล์', sub: 'เริ่มเที่ยว หรือใส่ไมล์หลังกลับ', run: () => loadMileage().then(m => m.openTripQuick()).catch(err => { console.error(err); toast('เปิดหน้าเลขไมล์ไม่สำเร็จ ลองโหลดแอปใหม่'); }) },
 ];
 const createActions = () => CREATE_ACTIONS.filter(a => routeAllowed(a.route));
 // สลับแนวจอ/ปรับขนาดหน้าต่าง → คำนวณเมนูหลัก-เมนูเพิ่มเติมใหม่

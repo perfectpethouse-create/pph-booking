@@ -42,6 +42,12 @@ const LS = {
   announcements: 'pph_announcements', // ข่าวสารร้าน (ประกาศ/โปรโมชั่นภายในสำหรับพนักงาน)
   announcementReads: 'pph_announcement_reads', // สถานะ "ใครอ่านข่าวแล้ว" (พี่เลี้ยงเขียนของตัวเอง)
   checkoutNotices: 'pph_checkout_notices', // แจ้งลูกค้าเรื่องเช็คเอาท์พรุ่งนี้แล้ว (doc id = booking id)
+  mileageVehicles: 'pph_mileage_vehicles', // รถส่วนตัวที่ใช้เบิกค่าน้ำมัน (หน้าเลขไมล์)
+  mileageTrips: 'pph_mileage_trips', // เที่ยวเดินทาง: เลขไมล์ก่อน-หลัง
+  fuelReceipts: 'pph_fuel_receipts', // ใบเสร็จน้ำมัน
+  mileagePhotos: 'pph_mileage_photos', // รูปหน้าปัด/ใบเสร็จ แยกเอกสารละรูป (เอกสารละไม่เกิน 1 MB)
+  fuelClaims: 'pph_fuel_claims', // ใบเบิกที่ออกแล้ว (doc id = เลขที่ใบเบิก)
+  mileageConfig: 'pph_mileage_config', // ข้อมูลบริษัทบนหัวเอกสาร
   settings: 'pph_settings',
   user: 'pph_mock_user',
 };
@@ -60,7 +66,8 @@ function emit(col, arr) {
 }
 // ซิงค์ข้ามแท็บในเครื่องเดียวกัน
 window.addEventListener('storage', (e) => {
-  for (const col of ['bookings', 'customers', 'checkinForms', 'bookingRequests', 'appointments', 'announcements', 'announcementReads', 'settings']) {
+  for (const col of ['bookings', 'customers', 'checkinForms', 'bookingRequests', 'appointments', 'announcements', 'announcementReads', 'settings',
+    'mileageVehicles', 'mileageTrips', 'fuelReceipts', 'fuelClaims', 'mileageConfig']) {
     if (e.key === LS[col]) emit(col, mockRead(col));
   }
 });
@@ -122,21 +129,26 @@ export async function signOutUser() {
 // opts.orderBy: ฟิลด์สำหรับเรียงลำดับ (ดีฟอลต์ 'createdAt')
 //   ส่ง null = ไม่ orderBy → ดึงทุกเอกสารแม้ไม่มีฟิลด์ createdAt
 //   (จำเป็นสำหรับ checkinForms ที่เขียนจากเว็บภายนอกผ่าน REST ซึ่งไม่มี createdAt)
+// opts.where: [[ฟิลด์, '==', ค่า], …] — พี่เลี้ยงต้องกรองเฉพาะของตัวเอง ไม่งั้นกฎปฏิเสธทั้งชุด
+// opts.onError: แจ้งเมื่ออ่านไม่ได้ (เช่น ยังไม่ Publish กฎ) แทนที่จะเงียบ
 export function listen(col, cb, opts = {}) {
   if (MODE === 'firestore') {
-    const { collection, onSnapshot, query, orderBy } = fb.fsMod;
+    const { collection, onSnapshot, query, orderBy, where } = fb.fsMod;
     const orderField = opts.orderBy === undefined ? 'createdAt' : opts.orderBy;
-    const q = orderField
-      ? query(collection(fb.store, col), orderBy(orderField, 'desc'))
-      : query(collection(fb.store, col));
+    const q = query(collection(fb.store, col),
+      ...(opts.where || []).map(w => where(...w)),
+      ...(orderField ? [orderBy(orderField, 'desc')] : []));
     return onSnapshot(q, (snap) => {
       cb(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-    });
+    }, opts.onError);
   }
+  const fn = opts.where
+    ? (arr) => cb(arr.filter(x => opts.where.every(([f, , v]) => x[f] === v)))
+    : cb;
   listeners[col] = listeners[col] || new Set();
-  listeners[col].add(cb);
-  cb(mockRead(col)); // แจ้งค่าปัจจุบันทันที
-  return () => listeners[col].delete(cb);
+  listeners[col].add(fn);
+  fn(mockRead(col)); // แจ้งค่าปัจจุบันทันที
+  return () => listeners[col].delete(fn);
 }
 
 export async function getAll(col) {
@@ -194,6 +206,52 @@ export async function remove(col, id) {
   mockWrite(col, mockRead(col).filter(x => x.id !== id));
 }
 
+// id ใหม่ที่ฝั่งแอปกำหนดเอง — บันทึกซ้ำด้วย id เดิมได้โดยไม่เกิดรายการซ้ำ (เน็ตหลุดแล้วกดใหม่)
+export function newId() { return uid(); }
+
+// บันทึกหลายเอกสารพร้อมกันแบบ "สำเร็จทั้งหมดหรือไม่บันทึกเลย"
+// ops: [{ col, id, data?, del?, isNew?, expect? }]
+//   expect: { ฟิลด์: ค่า } = ต้องยังเป็นค่านี้อยู่ · null = ต้องยังไม่มีเอกสาร → ไม่ตรงโยน error code 'changed'
+// ใช้ transaction เพราะออฟไลน์แล้ว "ล้มเหลวทันที" ไม่ค้างในคิวแบบ setDoc (ผู้ใช้จะรู้ว่ายังไม่บันทึก)
+export async function commit(ops) {
+  const now = new Date().toISOString();
+  const check = (op, cur) => {
+    if (op.expect === undefined) return;
+    const ok = op.expect === null ? !cur
+      : !!cur && Object.entries(op.expect).every(([k, v]) => (cur[k] ?? '') === (v ?? ''));
+    if (!ok) throw Object.assign(new Error('ข้อมูลถูกแก้จากเครื่องอื่นแล้ว ปิดหน้าต่างนี้แล้วเปิดใหม่'), { code: 'changed', col: op.col });
+  };
+  const stamp = (op) => ({ ...op.data, ...(op.isNew ? { createdAt: now } : {}), updatedAt: now });
+  if (MODE === 'firestore') {
+    const { doc, runTransaction } = fb.fsMod;
+    const ref = (op) => doc(fb.store, op.col, op.id);
+    await runTransaction(fb.store, async (tx) => {
+      const guarded = ops.filter(o => o.expect !== undefined);
+      const snaps = await Promise.all(guarded.map(o => tx.get(ref(o))));
+      guarded.forEach((o, i) => check(o, snaps[i].exists() ? snaps[i].data() : null));
+      ops.forEach(o => (o.del ? tx.delete(ref(o)) : tx.set(ref(o), stamp(o), { merge: true })));
+    });
+    return;
+  }
+  // mock: เขียนไม่ครบ (localStorage เต็ม) ต้องย้อนกลับทุกชุด
+  const cols = [...new Set(ops.map(o => o.col))];
+  const before = Object.fromEntries(cols.map(c => [c, localStorage.getItem(LS[c])]));
+  const next = Object.fromEntries(cols.map(c => [c, mockRead(c)]));
+  ops.forEach(o => check(o, next[o.col].find(x => x.id === o.id)));
+  for (const o of ops) {
+    const arr = next[o.col], i = arr.findIndex(x => x.id === o.id);
+    if (o.del) { if (i >= 0) arr.splice(i, 1); }
+    else if (i >= 0) arr[i] = { ...arr[i], ...stamp(o) };
+    else arr.unshift({ ...stamp(o), id: o.id });
+  }
+  try { cols.forEach(c => localStorage.setItem(LS[c], JSON.stringify(next[c]))); }
+  catch (e) {
+    cols.forEach(c => (before[c] === null ? localStorage.removeItem(LS[c]) : localStorage.setItem(LS[c], before[c])));
+    throw e;
+  }
+  cols.forEach(c => emit(c, next[c]));
+}
+
 // ─── Settings (เอกสารเดียว) ───
 export async function getSettings() {
   const def = defaultSettings();
@@ -211,8 +269,10 @@ export async function saveSettings(obj) {
     const { doc, setDoc } = fb.fsMod;
     await setDoc(doc(fb.store, 'settings', 'app'), obj, { merge: true });
   } else {
-    localStorage.setItem(LS.settings, JSON.stringify(obj));
-    emit('settings', obj);
+    // รวมกับของเดิมเหมือน merge ฝั่ง Firestore — ไม่งั้นบันทึกแค่บางฟิลด์แล้วค่าที่เหลือหาย
+    const merged = { ...JSON.parse(localStorage.getItem(LS.settings) || '{}'), ...obj };
+    localStorage.setItem(LS.settings, JSON.stringify(merged));
+    emit('settings', merged);
   }
 }
 
@@ -288,12 +348,20 @@ export async function savePublicStats(memberCount) {
 // ⚠️ เพิ่ม collection ใหม่ในระบบเมื่อไหร่ ต้องเพิ่มที่นี่ทั้ง exportAll และ importAll ด้วย
 //    (ยกเว้น roomHolds / publicAvailability — เป็นข้อมูลชั่วคราว/คำนวณใหม่ได้ ไม่ต้องสำรอง)
 //    ไม่งั้นเจ้าของร้านสำรองแล้วกู้คืน ข้อมูลชุดนั้นจะหายเงียบๆ โดยไม่มีคำเตือน
+const MILEAGE_COLS = ['mileageConfig', 'mileageVehicles', 'mileageTrips', 'fuelReceipts', 'mileagePhotos', 'fuelClaims'];
+
 export async function exportAll() {
   const [bookings, customers, checkinForms, checkinPhotos, bookingRequests, appointments, announcements, announcementReads, settings] = await Promise.all([
     getAll('bookings'), getAll('customers'), getAll('checkinForms'), getAll('checkinPhotos'), getAll('bookingRequests'),
     getAll('appointments'), getAll('announcements'), getAll('announcementReads'), getSettings(),
   ]);
-  return { exportedAt: new Date().toISOString(), bookings, customers, checkinForms, checkinPhotos, bookingRequests, appointments, announcements, announcementReads, settings };
+  // เลขไมล์/ค่าน้ำมัน: ถ้ากฎฐานข้อมูลยังไม่เปิด ให้สำรองส่วนอื่นได้ตามปกติ แล้วแจ้งว่าขาดชุดไหน
+  const mileage = {}, skipped = [];
+  await Promise.all(MILEAGE_COLS.map(async (c) => {
+    try { mileage[c] = await getAll(c); }
+    catch (e) { if (e.code !== 'permission-denied') throw e; skipped.push(c); }
+  }));
+  return { exportedAt: new Date().toISOString(), bookings, customers, checkinForms, checkinPhotos, bookingRequests, appointments, announcements, announcementReads, ...mileage, settings, ...(skipped.length ? { skipped } : {}) };
 }
 
 export async function importAll(data) {
@@ -308,5 +376,7 @@ export async function importAll(data) {
   // ข่าวสารร้าน — ไฟล์สำรองเก่า (ก่อนมีฟีเจอร์นี้) จะไม่มีคีย์นี้ ข้ามไปเฉยๆ
   for (const n of (data.announcements || [])) await save('announcements', n);
   for (const r of (data.announcementReads || [])) await save('announcementReads', r);
+  // เลขไมล์/ค่าน้ำมัน — ไฟล์สำรองเก่าไม่มีคีย์เหล่านี้ ข้ามไปเฉยๆ
+  for (const c of MILEAGE_COLS) for (const x of (data[c] || [])) await save(c, x);
   if (data.settings) await saveSettings(data.settings);
 }

@@ -37,7 +37,8 @@ export function renderBackup(container) {
       const a = el('a', { href: URL.createObjectURL(blob), download: `PPH-backup-${todayISO()}.json` });
       a.click(); URL.revokeObjectURL(a.href);
       localStorage.setItem(LAST_BACKUP_KEY, String(Date.now()));
-      toast('สำรองข้อมูลแล้ว — เก็บไฟล์ไว้ใน Google Drive หรือที่ปลอดภัย');
+      if (data.skipped) toast('สำรองแล้ว แต่ไม่รวมเลขไมล์และค่าน้ำมัน เพราะฐานข้อมูลยังไม่เปิดสิทธิ์', 6000);
+      else toast('สำรองข้อมูลแล้ว — เก็บไฟล์ไว้ใน Google Drive หรือที่ปลอดภัย');
       setTimeout(() => renderBackup(clear(container)), 400);
     } catch (e) { toast('สำรองไม่สำเร็จ: ' + e.message); }
   };
@@ -60,7 +61,7 @@ export function renderBackup(container) {
 
   container.appendChild(el('div', { class: 'card' }, [
     el('h2', { text: 'จัดการไฟล์สำรอง' }),
-    el('p', { class: 'muted', text: 'สำรองการจองห้องพัก · คิว Grooming และโซนออกกำลังกาย · ลูกค้า · ใบลงทะเบียน · คำขอจองจากเว็บ · การตั้งค่า เป็นไฟล์เดียว เก็บไว้กู้คืนได้' }),
+    el('p', { class: 'muted', text: 'สำรองการจองห้องพัก · คิว Grooming และโซนออกกำลังกาย · ลูกค้า · ใบลงทะเบียน · คำขอจองจากเว็บ · เลขไมล์และใบเบิกค่าน้ำมัน (รวมรูป) · การตั้งค่า เป็นไฟล์เดียว เก็บไว้กู้คืนได้' }),
     el('div', { class: 'row', style: 'gap:10px' }, [expBtn, impBtn, fileInp]),
   ]));
 

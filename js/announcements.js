@@ -84,7 +84,7 @@ async function markRead(annId) {
 // ─────────────────────────────────────────────────────────────
 // ย่อ+บีบรูปฝั่ง client → data URL (กันเกินลิมิต 1MB/เอกสารของ Firestore)
 // ─────────────────────────────────────────────────────────────
-function compressImage(file, { maxW = 1280, quality = 0.72, maxChars = 900 * 1024 } = {}) {
+export function compressImage(file, { maxW = 1280, quality = 0.72, maxChars = 900 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
     if (!file || !String(file.type).startsWith('image/')) return reject(new Error('ไฟล์นี้ไม่ใช่รูปภาพ'));
     const reader = new FileReader();

@@ -190,7 +190,8 @@ export async function renderSettings(container) {
   // ── บันทึก ──
   const saveBtn = el('button', { class: 'btn primary', html: icons.save + ' บันทึกการตั้งค่า' });
   saveBtn.onclick = async () => {
-    s.staffEmails = (s.staffEmails || []).map(e => String(e).trim()).filter(Boolean);
+    // ตัวพิมพ์เล็กเสมอ — firestore.rules เทียบอีเมลแบบตรงตัว ถ้ามีตัวใหญ่ปน กฎจะมองพนักงานเป็นเจ้าของร้าน
+    s.staffEmails = (s.staffEmails || []).map(e => String(e).trim().toLowerCase()).filter(Boolean);
     await saveSettings(s);
     // ดันราคาโซนออกกำลังกายไปให้หน้าเว็บสาธารณะด้วย — ถ้าล้มเหลวไม่ต้องล้มการบันทึกทั้งหมด
     // (การตั้งค่าหลักบันทึกไปแล้ว แค่เว็บอาจยังแสดงราคาเดิมจนกว่าจะบันทึกสำเร็จรอบหน้า)

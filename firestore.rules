@@ -120,9 +120,80 @@ service cloud.firestore {
       allow read, write: if signedIn();
     }
 
+    // ── เลขไมล์ & เบิกค่าน้ำมัน ──
+    // พนักงาน: เห็น/บันทึกได้เฉพาะรถที่ผูกกับอีเมลตัวเอง และแก้ได้จนกว่าเจ้าของจะอนุมัติหรือออกใบเบิก
+    // เจ้าของ: อนุมัติ ออกใบเบิก ยกเลิกใบเบิก · ใบเบิกลบไม่ได้ (ยกเลิกแล้วต้องยังมีหลักฐาน)
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+    function isMine(d) {
+      return signedIn() && d.email == myEmail();
+    }
+    function myVehicle(id) {
+      return get(/databases/$(database)/documents/mileageVehicles/$(id)).data.email == myEmail();
+    }
+    function tripOpen(d) {
+      return d.approved == false && d.claimId == '';
+    }
+    match /mileageVehicles/{doc} {
+      allow read: if isOwner() || isMine(resource.data);
+      allow write: if isOwner();
+    }
+    match /mileageTrips/{doc} {
+      allow read: if isOwner() || isMine(resource.data);
+      allow create: if isOwner()
+        || (isMine(request.resource.data) && tripOpen(request.resource.data) && myVehicle(request.resource.data.vehicleId));
+      allow update: if isOwner()
+        || (isMine(resource.data) && tripOpen(resource.data)
+            && isMine(request.resource.data) && tripOpen(request.resource.data)
+            && request.resource.data.vehicleId == resource.data.vehicleId);
+      allow delete: if isOwner() || (isMine(resource.data) && tripOpen(resource.data));
+    }
+    match /fuelReceipts/{doc} {
+      allow read: if isOwner() || isMine(resource.data);
+      allow create: if isOwner()
+        || (isMine(request.resource.data) && request.resource.data.claimId == '' && myVehicle(request.resource.data.vehicleId));
+      allow update: if isOwner()
+        || (isMine(resource.data) && resource.data.claimId == ''
+            && isMine(request.resource.data) && request.resource.data.claimId == ''
+            && request.resource.data.vehicleId == resource.data.vehicleId);
+      allow delete: if isOwner() || (isMine(resource.data) && resource.data.claimId == '');
+    }
+    // รูปแก้ได้เฉพาะตอนที่เที่ยว/ใบเสร็จต้นทางยังแก้ได้ (กันสลับรูปหลังอนุมัติ)
+    // เขียน = ดูสถานะหลังบันทึก (getAfter เพราะเที่ยวใหม่กับรูปมาพร้อมกัน) · ลบ = ดูสถานะก่อนลบ
+    function parentPath(d) {
+      return d.kind == 'trip'
+        ? /databases/$(database)/documents/mileageTrips/$(d.parent)
+        : /databases/$(database)/documents/fuelReceipts/$(d.parent);
+    }
+    function parentEditable(d, p) {
+      return p.email == myEmail() && p.claimId == '' && (d.kind != 'trip' || p.approved == false);
+    }
+    match /mileagePhotos/{doc} {
+      allow read: if isOwner() || isMine(resource.data);
+      allow create: if isOwner()
+        || (isMine(request.resource.data) && parentEditable(request.resource.data, getAfter(parentPath(request.resource.data)).data));
+      allow update: if isOwner()
+        || (isMine(resource.data) && isMine(request.resource.data)
+            && request.resource.data.parent == resource.data.parent && request.resource.data.kind == resource.data.kind
+            && parentEditable(resource.data, getAfter(parentPath(resource.data)).data));
+      allow delete: if isOwner()
+        || (isMine(resource.data) && parentEditable(resource.data, get(parentPath(resource.data)).data));
+    }
+    match /fuelClaims/{doc} {
+      allow read, create, update: if isOwner();
+      allow delete: if false;
+    }
+    match /mileageConfig/{doc} {
+      allow read, write: if isOwner();
+    }
+
     // ── อื่นๆ: ต้องล็อกอิน ──
-    match /{document=**} {
-      allow read, write: if signedIn();
+    // ⚠️ Firestore ใช้กฎแบบ "ข้อไหนผ่านก็พอ" — กฎรวมนี้จึงทับกฎเฉพาะด้านบนได้
+    //    collection ที่ต้องจำกัดสิทธิ์จริงต้องอยู่ในรายการยกเว้นนี้ด้วย
+    match /{col}/{document=**} {
+      allow read, write: if signedIn()
+        && !(col in ['mileageVehicles', 'mileageTrips', 'fuelReceipts', 'mileagePhotos', 'fuelClaims', 'mileageConfig']);
     }
   }
 }
