@@ -633,6 +633,7 @@ export const STAFF_PERM_ITEMS = [
   { route: 'appointments', label: 'Grooming & โซนออกกำลังกาย', hint: 'จองคิวรายรอบหน้าเคาน์เตอร์' },
   { route: 'requests', label: 'คำขอจองจากเว็บ', hint: 'รับคำขอที่ลูกค้าส่งมาจากหน้าเว็บ' },
   { route: 'mileage', label: 'เลขไมล์ & ค่าน้ำมัน', hint: 'บันทึกเลขไมล์และใบเสร็จของรถตัวเอง · อนุมัติ/ออกใบเบิกไม่ได้' },
+  { route: 'studio', label: 'สตูดิโอคอนเทนต์', hint: 'ทำโพสต์ Facebook/Instagram และจัดปฏิทินโพสต์ของร้าน' },
   { route: 'reports', label: 'แดชบอร์ดยอดขาย', hint: '⚠️ เห็นรายได้ทั้งร้าน' },
 ];
 
@@ -646,6 +647,7 @@ export const DEFAULT_STAFF_PERMS = {
   appointments: true,
   requests: false,
   mileage: false, // เจ้าของเปิดให้ตอนผูกรถกับบัญชีพนักงาน (หน้าเลขไมล์ → รถ & บริษัท)
+  studio: false,
   reports: false,
 };
 

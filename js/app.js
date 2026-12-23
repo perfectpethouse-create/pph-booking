@@ -26,20 +26,22 @@ import { openBookingForm } from './bookings.js';
 import { openAppointmentForm } from './appointments.js';
 import { openCustomerForm } from './customers.js';
 
-// หน้าเลขไมล์โหลดเมื่อเปิดเท่านั้น — หลังอัปเดตแอป เครื่องที่ยังแคชไฟล์เก่าปนใหม่จะพลาดแค่หน้านี้ ไม่ใช่ทั้งแอป
+// หน้าเลขไมล์และสตูดิโอโหลดเมื่อเปิดเท่านั้น — หลังอัปเดตแอป เครื่องที่ยังแคชไฟล์เก่าปนใหม่จะพลาดแค่หน้านั้น ไม่ใช่ทั้งแอป
 const loadMileage = () => import('./mileage.js');
-function renderMileage(container) {
+const lazyPage = (route, name, load, show) => (container) => {
   container.innerHTML = '<p class="muted" style="padding:30px;text-align:center">กำลังโหลด…</p>';
-  loadMileage().then(m => {
-    if (container.dataset.route !== 'mileage') return; // เปลี่ยนหน้าไปแล้วระหว่างโหลด
+  load().then(m => {
+    if (container.dataset.route !== route) return; // เปลี่ยนหน้าไปแล้วระหว่างโหลด
     container.innerHTML = '';
-    m.renderMileage(container);
+    show(m, container);
   }).catch(err => {
     console.error(err);
-    if (container.dataset.route !== 'mileage') return;
-    container.innerHTML = '<div class="card" style="text-align:center"><p>เปิดหน้าเลขไมล์ไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วโหลดแอปใหม่</p><button class="btn primary" onclick="location.reload()">โหลดใหม่</button></div>';
+    if (container.dataset.route !== route) return;
+    container.innerHTML = `<div class="card" style="text-align:center"><p>เปิดหน้า${name}ไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วโหลดแอปใหม่</p><button class="btn primary" onclick="location.reload()">โหลดใหม่</button></div>`;
   });
-}
+};
+const renderMileage = lazyPage('mileage', 'เลขไมล์', loadMileage, (m, c) => m.renderMileage(c));
+const renderStudio = lazyPage('studio', 'สตูดิโอคอนเทนต์', () => import('./studio.js'), (m, c) => m.renderStudio(c));
 
 const ROUTES = {
   dashboard: renderDashboard,
@@ -52,6 +54,7 @@ const ROUTES = {
   requests: renderBookingRequests,
   registrations: renderRegistrations,
   mileage: renderMileage,
+  studio: renderStudio,
   reports: renderReports,
   settings: renderSettings,
   backup: renderBackup,
@@ -73,6 +76,7 @@ const NAV_ICONS = {
   requests: icons.bookings,
   registrations: icons.inbox,
   mileage: icons.car,
+  studio: icons.studio,
   reports: icons.chart,
   settings: icons.settings,
   backup: icons.backup,

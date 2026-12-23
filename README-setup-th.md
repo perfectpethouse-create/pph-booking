@@ -57,8 +57,8 @@
 1. กลับไป Firebase → **Authentication → Settings → Authorized domains → Add domain**
 2. ใส่โดเมน GitHub Pages ของคุณ (เช่น `ชื่อคุณ.github.io`) → Add
 
-### 8) เปิดให้ AI อ่านรูปใบเสร็จและเลขไมล์ (ไม่บังคับ)
-> ถ้าไม่ทำขั้นนี้ หน้าเลขไมล์ยังใช้ได้ปกติ แค่ต้องกรอกตัวเลขเอง
+### 8) เปิดให้ AI อ่านรูปใบเสร็จ เลขไมล์ และเขียนโพสต์ในสตูดิโอคอนเทนต์ (ไม่บังคับ)
+> ถ้าไม่ทำขั้นนี้ หน้าเลขไมล์ยังใช้ได้ปกติ แค่ต้องกรอกตัวเลขเอง ส่วนสตูดิโอจะใช้ร่างที่ประกอบจากบทความแทน
 >
 > **ร้านเลือกใช้แพ็กเกจฟรี (22 ธ.ค. 2569):** Google นำรูปไปปรับปรุงบริการและให้เจ้าหน้าที่เปิดดูได้
 > และขอไม่ให้ส่งข้อมูลส่วนบุคคลผ่านแพ็กเกจนี้ ใบเสร็จที่มีชื่อหรือทะเบียนรถจึงยังมีความเสี่ยงตรงนี้ ควรแจ้งพนักงานให้ทราบก่อนใช้
@@ -68,7 +68,7 @@
 2. เปิด [reCAPTCHA](https://console.cloud.google.com/security/recaptcha?project=pph-booking) → สร้างคีย์แบบ **Web** → ใส่โดเมน `perfectpethouse-create.github.io` อย่างเดียว ไม่ต้องติ๊ก checkbox challenge → คัดลอกคีย์
 3. เปิด [App Check](https://console.firebase.google.com/project/pph-booking/appcheck/apps) → เลือกเว็บแอป → **reCAPTCHA Enterprise** → วางคีย์จากข้อ 2 → Save
 4. เปิด [App Check แท็บ APIs](https://console.firebase.google.com/project/pph-booking/appcheck/products) ตรวจว่า **Firebase AI Logic** เป็น **Enforced** (อย่าเปิดให้ Firestore หรือ Authentication เพราะแอปส่วนนั้นไม่ได้ส่งโทเค็น จะล็อกอินไม่ได้)
-5. วางคีย์เดียวกันใน `js/photo-scan.js` บรรทัด `RECAPTCHA_SITE_KEY` แล้วอัปขึ้นเว็บ (คีย์นี้เป็นค่าสาธารณะ ใส่ในโค้ดได้)
+5. วางคีย์เดียวกันใน `js/ai-model.js` บรรทัด `RECAPTCHA_SITE_KEY` แล้วอัปขึ้นเว็บ (คีย์นี้เป็นค่าสาธารณะ ใส่ในโค้ดได้)
 
 เสร็จแล้ว! เปิดลิงก์ GitHub Pages → ล็อกอินด้วยบัญชีที่สร้างไว้ → ข้อมูลจะซิงค์ทุกเครื่องอัตโนมัติ
 

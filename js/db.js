@@ -48,6 +48,8 @@ const LS = {
   mileagePhotos: 'pph_mileage_photos', // รูปหน้าปัด/ใบเสร็จ แยกเอกสารละรูป (เอกสารละไม่เกิน 1 MB)
   fuelClaims: 'pph_fuel_claims', // ใบเบิกที่ออกแล้ว (doc id = เลขที่ใบเบิก)
   mileageConfig: 'pph_mileage_config', // ข้อมูลบริษัทบนหัวเอกสาร
+  contentPosts: 'pph_content_posts', // ปฏิทินโพสต์ของสตูดิโอคอนเทนต์ (ข้อความ + รูปเล็ก)
+  contentPhotos: 'pph_content_photos', // รูปโพสต์เต็ม id เดียวกับโพสต์ แยกไว้ไม่ให้ปฏิทินโหลดหนัก
   settings: 'pph_settings',
   user: 'pph_mock_user',
 };
@@ -67,7 +69,7 @@ function emit(col, arr) {
 // ซิงค์ข้ามแท็บในเครื่องเดียวกัน
 window.addEventListener('storage', (e) => {
   for (const col of ['bookings', 'customers', 'checkinForms', 'bookingRequests', 'appointments', 'announcements', 'announcementReads', 'settings',
-    'mileageVehicles', 'mileageTrips', 'fuelReceipts', 'fuelClaims', 'mileageConfig']) {
+    'mileageVehicles', 'mileageTrips', 'fuelReceipts', 'fuelClaims', 'mileageConfig', 'contentPosts']) {
     if (e.key === LS[col]) emit(col, mockRead(col));
   }
 });
@@ -143,7 +145,7 @@ export function listen(col, cb, opts = {}) {
     }, opts.onError);
   }
   const fn = opts.where
-    ? (arr) => cb(arr.filter(x => opts.where.every(([f, , v]) => x[f] === v)))
+    ? (arr) => cb(arr.filter(x => opts.where.every(([f, op, v]) => (op === '>=' ? x[f] >= v : x[f] === v))))
     : cb;
   listeners[col] = listeners[col] || new Set();
   listeners[col].add(fn);
@@ -349,6 +351,7 @@ export async function savePublicStats(memberCount) {
 //    (ยกเว้น roomHolds / publicAvailability — เป็นข้อมูลชั่วคราว/คำนวณใหม่ได้ ไม่ต้องสำรอง)
 //    ไม่งั้นเจ้าของร้านสำรองแล้วกู้คืน ข้อมูลชุดนั้นจะหายเงียบๆ โดยไม่มีคำเตือน
 const MILEAGE_COLS = ['mileageConfig', 'mileageVehicles', 'mileageTrips', 'fuelReceipts', 'mileagePhotos', 'fuelClaims'];
+const CONTENT_COLS = ['contentPosts', 'contentPhotos']; // สตูดิโอคอนเทนต์
 
 // อ่านจากเซิร์ฟเวอร์เท่านั้น — getDocs ตอนออฟไลน์คืนข้อมูลว่าง/ไม่ครบจากแคชโดยไม่แจ้งอะไร จะได้ไฟล์สำรองเปล่า
 async function readAll(col) {
@@ -363,13 +366,13 @@ export async function exportAll() {
     readAll('bookings'), readAll('customers'), readAll('checkinForms'), readAll('checkinPhotos'), readAll('bookingRequests'),
     readAll('appointments'), readAll('announcements'), readAll('announcementReads'), getSettings(),
   ]);
-  // เลขไมล์/ค่าน้ำมัน: ถ้ากฎฐานข้อมูลยังไม่เปิด ให้สำรองส่วนอื่นได้ตามปกติ แล้วแจ้งว่าขาดชุดไหน
-  const mileage = {}, skipped = [];
-  await Promise.all(MILEAGE_COLS.map(async (c) => {
-    try { mileage[c] = await readAll(c); }
+  // เลขไมล์/ค่าน้ำมัน/คอนเทนต์: ถ้ากฎฐานข้อมูลยังไม่เปิด ให้สำรองส่วนอื่นได้ตามปกติ แล้วแจ้งว่าขาดชุดไหน
+  const extra = {}, skipped = [];
+  await Promise.all([...MILEAGE_COLS, ...CONTENT_COLS].map(async (c) => {
+    try { extra[c] = await readAll(c); }
     catch (e) { if (e.code !== 'permission-denied') throw e; skipped.push(c); }
   }));
-  return { exportedAt: new Date().toISOString(), bookings, customers, checkinForms, checkinPhotos, bookingRequests, appointments, announcements, announcementReads, ...mileage, settings, ...(skipped.length ? { skipped } : {}) };
+  return { exportedAt: new Date().toISOString(), bookings, customers, checkinForms, checkinPhotos, bookingRequests, appointments, announcements, announcementReads, ...extra, settings, ...(skipped.length ? { skipped } : {}) };
 }
 
 export async function importAll(data) {
@@ -384,7 +387,7 @@ export async function importAll(data) {
   // ข่าวสารร้าน — ไฟล์สำรองเก่า (ก่อนมีฟีเจอร์นี้) จะไม่มีคีย์นี้ ข้ามไปเฉยๆ
   for (const n of (data.announcements || [])) await save('announcements', n);
   for (const r of (data.announcementReads || [])) await save('announcementReads', r);
-  // เลขไมล์/ค่าน้ำมัน — ไฟล์สำรองเก่าไม่มีคีย์เหล่านี้ ข้ามไปเฉยๆ
-  for (const c of MILEAGE_COLS) for (const x of (data[c] || [])) await save(c, x);
+  // เลขไมล์/ค่าน้ำมัน/คอนเทนต์ — ไฟล์สำรองเก่าไม่มีคีย์เหล่านี้ ข้ามไปเฉยๆ
+  for (const c of [...MILEAGE_COLS, ...CONTENT_COLS]) for (const x of (data[c] || [])) await save(c, x);
   if (data.settings) await saveSettings(data.settings);
 }
