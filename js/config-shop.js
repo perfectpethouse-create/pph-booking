@@ -442,8 +442,8 @@ const GROOMING_GRID = (() => {
   return out;
 })();
 export const GROOMING_SLOTS = GROOMING_GRID.filter(t => t <= GROOMING_LAST_SLOT);
-// งานตัดขนใช้เวลานานกว่า จึงต้องเริ่มไม่เกินรอบนี้
-export const GROOMING_CUT_LAST_SLOT = '18:00';
+// งานตัดขนกันเวลา 2 ชม. จึงต้องเริ่มไม่เกินรอบนี้ ให้เสร็จก่อนร้านปิด 19:00 (เจ้าของร้านแจ้ง 23 ธ.ค. 2569)
+export const GROOMING_CUT_LAST_SLOT = '17:00';
 // จำนวนคิว Grooming ที่รับพร้อมกันต่อรอบ = จำนวนช่าง — ตั้งได้ในหน้าตั้งค่า
 export const DEFAULT_GROOMING_CAPACITY = 1;
 

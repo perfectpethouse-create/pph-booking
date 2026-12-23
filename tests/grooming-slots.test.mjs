@@ -7,6 +7,7 @@ assert.equal(GROOMING_SLOTS.at(-1), '18:00');
 assert.equal(GROOMING_SLOTS.length, 17);
 assert.ok(!GROOMING_SLOTS.some(t => t.startsWith('12')));
 assert.ok(GROOMING_SLOTS.includes(GROOMING_CUT_LAST_SLOT));
+assert.equal(groomCoveredSlots(GROOMING_CUT_LAST_SLOT, 120).at(-1), '18:30'); // ตัดขนรอบสุดท้ายเสร็จ 19:00 ทันร้านปิด
 // คิวรอบสุดท้ายยังกันเวลาเต็ม ไม่ถูกตัดที่ 18:30
 assert.deepEqual(groomCoveredSlots('18:00', 60), ['18:00', '18:30']);
 assert.equal(groomCoveredSlots('18:00', 120).at(-1), '19:30');
@@ -20,4 +21,7 @@ assert.equal(groomFreeAt('12:00', 60), '');
 // เล่นรอบ 17:00 ต่ออาบน้ำ 18:00 ได้ · รอบ 18:00 ต่อไม่ได้แล้ว
 assert.equal(addonGroomIssue('17:00', 'bath'), null);
 assert.ok(addonGroomIssue('18:00', 'bath'));
+// ตัดขนต่อได้เฉพาะเล่นไม่เกิน 16:00
+assert.equal(addonGroomIssue('16:00', 'bathCut'), null);
+assert.ok(addonGroomIssue('17:00', 'bathCut').includes('17:00'));
 console.log('ผ่านทั้งหมด');

@@ -34,7 +34,7 @@ let _appts = [];
 let _unsub = [];
 
 // ── ตัวช่วยเฉพาะประเภท — รวมความต่างของสองโซนไว้ที่เดียว ──
-// งานที่มีตัดขนใช้เวลานานกว่า จึงเริ่มได้ไม่เกิน GROOMING_CUT_LAST_SLOT (18:00)
+// งานที่มีตัดขนใช้เวลานานกว่า จึงเริ่มได้ไม่เกิน GROOMING_CUT_LAST_SLOT
 // ส่วนอาบน้ำอย่างเดียวรับได้ถึงรอบสุดท้ายของ GROOMING_SLOTS
 // (เทียบสตริง 'HH:MM' ตรงๆ ได้ เพราะเป็นเลขสองหลักเรียงตามเวลาอยู่แล้ว)
 export function slotsFor(type, service = 'bath') {
@@ -290,7 +290,7 @@ function blankPet(type) {
     : { petName: '', petType: 'dog', size: '', coatType: 'short', groomService: 'bath' };
 }
 // รูปแบบบริการรวมของทั้งการ์ด (ใช้เลือกรอบเวลาที่ทำได้) — ถ้ามีตัวใดตัดขน
-// ทั้งการ์ดต้องจำกัดรอบ ≤ 18:00 เหมือนงานตัดขน
+// ทั้งการ์ดต้องจำกัดรอบ ≤ GROOMING_CUT_LAST_SLOT เหมือนงานตัดขน
 function cardService(d) {
   return (d.pets || []).some(p => p.groomService === 'cut' || p.groomService === 'bathCut')
     ? 'bathCut' : 'bath';
@@ -953,7 +953,7 @@ export function openAppointmentForm(existing, dateHint = todayISO(), prefill = {
         ]);
         body.push(chipGroup(GROOMING_SERVICES.map(x => [x.id, SERVICE_SHORT[x.id] || x.label]), pet.groomService || 'bath', 'รูปแบบบริการ', v => {
           pet.groomService = v;
-          // ตัวนี้เพิ่มงานตัดขน แต่รอบที่เลือกไว้เป็นรอบดึก → ทั้งการ์ดจำกัด ≤18:00 ต้องล้างรอบ
+          // ตัวนี้เพิ่มงานตัดขน แต่รอบที่เลือกไว้เป็นรอบดึก → ทั้งการ์ดจำกัดตามรอบตัดขน ต้องล้างรอบ
           if (draft.time && !slotsFor('grooming', cardService(draft)).includes(draft.time)) {
             toast(`รอบ ${draft.time} รับเฉพาะอาบน้ำ — งานตัดขนเริ่มได้ไม่เกิน ${GROOMING_CUT_LAST_SLOT} กรุณาเลือกรอบใหม่`);
             draft.time = '';
@@ -1129,7 +1129,7 @@ async function doSave(draft, isNew, modal, existingId, settings) {
   if (draft.type === 'grooming' && draft.pets.some(p => !p.size)) return toast('กรุณาเลือกขนาดน้องให้ครบทุกตัว');
   // ด่านสุดท้าย — กันข้อมูลที่เป็นไปไม่ได้หลุดลงฐานข้อมูล เผื่อร่างมาจากหน้าอื่น
   // (เช่นแปลงจากคำขอเว็บ) ซึ่งไม่ได้ผ่านการล้างค่าในฟอร์ม
-  // ทั้งการ์ดจำกัดรอบตาม cardService — ถ้ามีตัวใดตัดขน ต้อง ≤18:00
+  // ทั้งการ์ดจำกัดรอบตาม cardService — ถ้ามีตัวใดตัดขน ต้อง ≤ GROOMING_CUT_LAST_SLOT
   const svc = cardService(draft);
   if (!slotsFor(draft.type, svc).includes(draft.time)) {
     return toast(svc !== 'bath'
