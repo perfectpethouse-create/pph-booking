@@ -1,6 +1,6 @@
 // ทดสอบกติกาข้อความของสตูดิโอคอนเทนต์ — รัน: node tests/studio-text.test.mjs
 import assert from 'node:assert/strict';
-import { fillPrice, fitScores, rateHook, draftHooks, cleanDraft, strayNumbers, postParts, checkPost, SHOP, KINDS } from '../js/studio-text.js';
+import { layout, fillPrice, fitScores, rateHook, draftHooks, cleanDraft, strayNumbers, postParts, checkPost, SHOP, KINDS } from '../js/studio-text.js';
 
 // ราคาเติมจากหน้าตั้งค่า ไม่มีราคาค้างเป็น {ชื่อ}
 const price = { roomCat: 690, park: 700, pool: 1290, bathDog: 350, bathCat: 450 };
@@ -21,6 +21,12 @@ assert.deepEqual(d.hooks.map((h) => h.k), KINDS.slice(0, 3));
 assert.equal(d.hooks[0].x, 'ฮุค ที่ 0');
 assert.equal(d.img, 'บรรทัดหนึ่ง\nสอง\nสาม');
 for (const bad of [null, {}, { hooks: 'x', body: 'y' }, { ...raw, body: 'สั้น' }]) assert.throws(() => cleanDraft(bad));
+
+// จัดบรรทัด: ข้อที่มาติดกันต้องแยกบรรทัด เลขทศนิยมต้องไม่ถูกตัด
+assert.equal(layout('เปิดเรื่อง 2.5 กก. ดังนี้ครับ 1. ข้อแรก 2. ข้อสอง'), 'เปิดเรื่อง 2.5 กก. ดังนี้ครับ\n\n1. ข้อแรก\n2. ข้อสอง');
+assert.equal(layout('ถาม: ก ตอบ: ข\nถาม: ค ตอบ: ง'), 'ถาม: ก\nตอบ: ข\n\nถาม: ค\nตอบ: ง');
+assert.equal(layout('ขั้นที่ 1 ก\nขั้นที่ 2 ข'), 'ขั้นที่ 1 ก\n\nขั้นที่ 2 ข');
+assert.equal(cleanDraft({ ...raw, body: ['ย่อหน้าแรกของเนื้อหาที่ยาวพอสมควร', '□ ข้อหนึ่งที่ต้องเช็ก', '□ ข้อสองที่ต้องเช็ก'] }).body, 'ย่อหน้าแรกของเนื้อหาที่ยาวพอสมควร\n\n□ ข้อหนึ่งที่ต้องเช็ก\n□ ข้อสองที่ต้องเช็ก');
 
 // คะแนนกลุ่ม: เรื่องแมวต้องไม่แนะนำกลุ่มพาน้องหมาออกวิ่ง
 const f = fitScores({ t: 'แมวเครียดจากเสียงดัง ดูแลยังไง', sum: '' });

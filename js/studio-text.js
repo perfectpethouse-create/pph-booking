@@ -131,6 +131,12 @@ export function draftHooks(t, person) {
 // ── ข้อความจาก AI ──
 // ตัดเครื่องหมาย markdown/แฮชแท็กที่ AI ชอบแถมมา และทิ้งของที่ผิดรูปแบบ · ใช้ไม่ได้เลย = โยน error
 const plain = (s) => String(s ?? '').replace(/\*\*|__|^#{1,6}\s+/gm, '').replace(/(^|\s)#[^\s#]+/g, '$1').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+// AI มักส่งข้อ 1. 2. 3. มาติดกันเป็นก้อนเดียว → ขึ้นบรรทัดใหม่ทุกข้อ และเว้นบรรทัดระหว่างย่อหน้า
+export function layout(body) {
+  const l = body.replace(/[ \t]+(?=(?:\d{1,2}\. |ขั้นที่ \d+ |□ |ถาม: |ตอบ: ))/g, '\n').split('\n').map((x) => x.trim()).filter(Boolean);
+  const item = (x) => /^(?:\d{1,2}\. |□ )/.test(x);
+  return l.map((x, i) => (i ? ((item(x) && item(l[i - 1])) || (/^ตอบ: /.test(x) && /^ถาม: /.test(l[i - 1])) ? '\n' : '\n\n') : '') + x).join('');
+}
 export function cleanDraft(raw) {
   const seen = new Set(), hooks = [];
   for (const h of Array.isArray(raw?.hooks) ? raw.hooks : []) {
@@ -138,7 +144,7 @@ export function cleanDraft(raw) {
     if (!KINDS.includes(h?.kind) || !x || [...x].length > 180 || seen.has(h.kind) || seen.has(x)) continue;
     seen.add(h.kind).add(x); hooks.push({ k: h.kind, x });
   }
-  const body = plain(raw?.body);
+  const body = layout(plain([].concat(raw?.body ?? []).join('\n')));
   if (hooks.length < 3 || body.length < 40) throw new Error('AI เขียนมาไม่ครบ');
   const img = (Array.isArray(raw.headline) ? raw.headline : []).map((x) => plain(x).replace(/\n/g, ' ')).filter(Boolean).slice(0, 3).join('\n');
   return { hooks, body, img, ask: plain(raw.question), caution: plain(raw.caution) };
