@@ -35,6 +35,6 @@ async function load() {
       responseSchema,
       thinkingConfig: { thinkingLevel: 'LOW' }, // ค่าเริ่มต้นคือ HIGH ช้าเกินไปสำหรับคนยืนรอหน้าปั๊ม
     },
-  });
+  }, { timeout: 60e3 }); // ค่าเริ่มต้นคือ 3 นาที · เคยเจอ Google เงียบไปเฉย ๆ คนใช้จะนั่งรอเปล่า
   return { Schema, make };
 }
