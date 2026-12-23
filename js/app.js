@@ -149,6 +149,7 @@ function showApp(user) {
       firstNavPending = false;
       navigate(location.hash.replace('#', '') || defaultRoute());
       initNewsPopup(); // เด้งข่าวปักหมุด (ถ้ามี) หลังหน้าแรกพร้อม — กันเด้งทับจอโหลด
+      import('./auto-backup.js').then(m => m.startAutoBackup()).catch(console.error); // ต้องรู้สิทธิ์จาก settings ก่อน
     }
   }, loadFailed);
   setTimeout(() => loadFailed(), 15000);

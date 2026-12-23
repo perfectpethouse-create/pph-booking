@@ -350,15 +350,23 @@ export async function savePublicStats(memberCount) {
 //    ไม่งั้นเจ้าของร้านสำรองแล้วกู้คืน ข้อมูลชุดนั้นจะหายเงียบๆ โดยไม่มีคำเตือน
 const MILEAGE_COLS = ['mileageConfig', 'mileageVehicles', 'mileageTrips', 'fuelReceipts', 'mileagePhotos', 'fuelClaims'];
 
+// อ่านจากเซิร์ฟเวอร์เท่านั้น — getDocs ตอนออฟไลน์คืนข้อมูลว่าง/ไม่ครบจากแคชโดยไม่แจ้งอะไร จะได้ไฟล์สำรองเปล่า
+async function readAll(col) {
+  if (MODE !== 'firestore') return mockRead(col);
+  const { collection, getDocsFromServer } = fb.fsMod;
+  const snap = await getDocsFromServer(collection(fb.store, col));
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+
 export async function exportAll() {
   const [bookings, customers, checkinForms, checkinPhotos, bookingRequests, appointments, announcements, announcementReads, settings] = await Promise.all([
-    getAll('bookings'), getAll('customers'), getAll('checkinForms'), getAll('checkinPhotos'), getAll('bookingRequests'),
-    getAll('appointments'), getAll('announcements'), getAll('announcementReads'), getSettings(),
+    readAll('bookings'), readAll('customers'), readAll('checkinForms'), readAll('checkinPhotos'), readAll('bookingRequests'),
+    readAll('appointments'), readAll('announcements'), readAll('announcementReads'), getSettings(),
   ]);
   // เลขไมล์/ค่าน้ำมัน: ถ้ากฎฐานข้อมูลยังไม่เปิด ให้สำรองส่วนอื่นได้ตามปกติ แล้วแจ้งว่าขาดชุดไหน
   const mileage = {}, skipped = [];
   await Promise.all(MILEAGE_COLS.map(async (c) => {
-    try { mileage[c] = await getAll(c); }
+    try { mileage[c] = await readAll(c); }
     catch (e) { if (e.code !== 'permission-denied') throw e; skipped.push(c); }
   }));
   return { exportedAt: new Date().toISOString(), bookings, customers, checkinForms, checkinPhotos, bookingRequests, appointments, announcements, announcementReads, ...mileage, settings, ...(skipped.length ? { skipped } : {}) };

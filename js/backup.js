@@ -5,8 +5,7 @@ import { exportAll, importAll, MODE } from './db.js';
 import { el, toast, confirmDialog } from './ui.js';
 import { icons } from './icons.js';
 import { formatDateTH, todayISO } from './calc.js';
-
-const LAST_BACKUP_KEY = 'pph_last_backup';
+import { LAST_BACKUP_KEY, EVERY_DAYS, KEEP_FILES, canAutoBackup, getPlan, isDue, chooseFolder, backupNow, turnOff, errorText } from './auto-backup.js';
 
 export function renderBackup(container) {
   container.appendChild(el('div', { class: 'd-top' }, [
@@ -27,6 +26,7 @@ export function renderBackup(container) {
     ]),
   ]);
   container.appendChild(warn);
+  container.appendChild(autoCard(container));
 
   // Export
   const expBtn = el('button', { class: 'btn primary', html: icons.download + ' ดาวน์โหลดไฟล์สำรอง (JSON)' });
@@ -39,7 +39,7 @@ export function renderBackup(container) {
       localStorage.setItem(LAST_BACKUP_KEY, String(Date.now()));
       if (data.skipped) toast('สำรองแล้ว แต่ไม่รวมเลขไมล์และค่าน้ำมัน เพราะฐานข้อมูลยังไม่เปิดสิทธิ์', 6000);
       else toast('สำรองข้อมูลแล้ว — เก็บไฟล์ไว้ใน Google Drive หรือที่ปลอดภัย');
-      setTimeout(() => renderBackup(clear(container)), 400);
+      setTimeout(() => refresh(container), 400);
     } catch (e) { toast('สำรองไม่สำเร็จ: ' + e.message); }
   };
 
@@ -72,4 +72,52 @@ export function renderBackup(container) {
   }
 }
 
-function clear(container) { container.innerHTML = ''; return container; }
+// การ์ดสำรองอัตโนมัติ — สถานะโฟลเดอร์อ่านแบบ async จึงเติมเนื้อหาทีหลัง
+function autoCard(container) {
+  const card = el('div', { class: 'card' }, [el('h2', { text: 'สำรองอัตโนมัติ' })]);
+  const add = (text, muted = true) => card.appendChild(el('p', { class: muted ? 'muted' : '', text }));
+  if (!canAutoBackup()) {
+    add('เบราว์เซอร์นี้ทำไม่ได้ ให้เปิดแอปด้วย Chrome หรือ Edge บนคอมร้าน แล้วตั้งค่าที่หน้านี้');
+    return card;
+  }
+  const button = (text, cls, fn) => {
+    const b = el('button', { class: ('btn ' + cls).trim(), text });
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const res = await fn();
+        if (res?.file) toast(res.skipped ? 'สำรองแล้ว แต่ไม่รวมเลขไมล์และค่าน้ำมัน เพราะฐานข้อมูลยังไม่เปิดสิทธิ์' : `บันทึก ${res.file} แล้ว`, 5000);
+      } catch (e) {
+        if (e.name !== 'AbortError') { console.error(e); toast('สำรองไม่สำเร็จ: ' + errorText(e), 6000); } // AbortError = กดยกเลิกหน้าต่างเลือกโฟลเดอร์
+      }
+      refresh(container);
+    };
+    return b;
+  };
+  getPlan().then(plan => {
+    if (!plan) {
+      add(`เลือกโฟลเดอร์ครั้งเดียว แล้วแอปจะบันทึกไฟล์สำรองให้ทุก ${EVERY_DAYS} วันเมื่อเปิดแอปบนเครื่องนี้ เก็บไฟล์อัตโนมัติล่าสุด ${KEEP_FILES} ชุด`);
+      add('สร้างโฟลเดอร์ใหม่ไว้เก็บโดยเฉพาะ ถ้าอยู่ใน Google Drive หรือ iCloud จะมีสำเนาบนคลาวด์ด้วย ไฟล์มีข้อมูลลูกค้าทั้งร้าน อย่าใช้โฟลเดอร์ที่แชร์กับคนอื่น');
+      card.appendChild(button('เลือกโฟลเดอร์และเริ่มสำรอง', 'primary', chooseFolder));
+      return;
+    }
+    add(`เปิดใช้อยู่ · โฟลเดอร์ "${plan.dir.name}" · ทุก ${EVERY_DAYS} วัน`, false);
+    add(plan.last ? `สำรองล่าสุด ${formatDateTH(plan.last)} (${plan.file})` + (isDue(plan.last, todayISO()) ? ' ถึงรอบสำรองใหม่แล้ว' : '') : 'ยังไม่มีไฟล์สำรองในโฟลเดอร์นี้');
+    if (plan.error) card.appendChild(el('p', { style: 'color:var(--red)', text: 'ครั้งล่าสุดไม่สำเร็จ: ' + plan.error }));
+    card.appendChild(el('div', { class: 'row', style: 'gap:10px' }, [
+      button('สำรองตอนนี้', 'primary', backupNow),
+      button('เปลี่ยนโฟลเดอร์', '', chooseFolder),
+      button('ปิดสำรองอัตโนมัติ', 'ghost', async () => {
+        if (await confirmDialog('ปิดสำรองอัตโนมัติบนเครื่องนี้? ไฟล์ที่สำรองไว้แล้วจะยังอยู่', { okText: 'ปิด' })) await turnOff();
+      }),
+    ]));
+  }).catch(e => { console.error(e); add('เปิดสถานะสำรองอัตโนมัติไม่ได้: ' + errorText(e)); });
+  return card;
+}
+
+// วาดใหม่เฉพาะตอนยังอยู่หน้านี้ (#content ใช้ร่วมกันทุกหน้า)
+function refresh(container) {
+  if (container.dataset.route !== 'backup') return;
+  container.innerHTML = '';
+  renderBackup(container);
+}
