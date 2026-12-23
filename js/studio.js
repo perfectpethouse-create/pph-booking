@@ -317,7 +317,7 @@ async function findNow() {
   try {
     let ai = finder.ready(), words = q, why = '';
     if (kind === 'vet' && /[ก-๙]/.test(q)) {
-      try { if (!ai) throw new Error('ไม่มี AI'); words = (await finder.terms(q)).join(','); } catch (e) { console.error(e); f.err = 'เว็บสัตวแพทย์เป็นภาษาอังกฤษ ต้องให้ AI แปลคำค้นก่อน แต่ตอนนี้ AI ยังไม่ตอบ ลองใหม่ หรือพิมพ์คำอังกฤษ เช่น heat stroke'; return; }
+      try { if (!ai) throw new Error('ไม่มี AI'); words = (await finder.terms(q)).join(','); } catch (e) { console.error(e); f.err = `เว็บสัตวแพทย์เป็นภาษาอังกฤษ ต้องให้ AI แปลคำค้นก่อน แต่${ai ? writeError(e) : 'AI ใช้ได้เฉพาะในแอปจริง'} หรือพิมพ์คำอังกฤษเอง เช่น heat stroke`; return; }
     }
     const got = await findStories(kind, words);
     if (ai && got.items.length) {

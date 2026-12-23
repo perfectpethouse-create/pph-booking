@@ -110,6 +110,7 @@ ${list(items)}
   },
 };
 export const writeError = (e) => (/overloaded|\[50\d/i.test(String(e?.message)) ? 'AI ของ Google มีคนใช้เยอะชั่วคราว รอสักครู่แล้วลองใหม่'
+  : /per ?day/i.test(String(e?.message)) ? 'โควตา AI แบบฟรีของวันนี้หมดแล้ว (Google ให้ 20 ครั้งต่อวัน รวมสแกนใบเสร็จ) ใช้ได้อีกครั้งหลังบ่าย 3 โมง' // รอบวันของ Google ตัดเที่ยงคืนเวลาแปซิฟิก = 14:00 หรือ 15:00 ไทย
   : /429|quota|exhausted/i.test(String(e?.message)) ? 'โควตา AI แบบฟรีเต็มชั่วคราว รอสักครู่แล้วลองใหม่'
   : /timeout|abort/i.test(String(e?.message)) ? 'AI ตอบช้าเกินไป ลองใหม่อีกครั้ง'
   : navigator.onLine === false ? 'อินเทอร์เน็ตหลุด ต่อเน็ตแล้วลองใหม่' : 'AI ยังเขียนให้ไม่ได้ ลองใหม่อีกครั้ง');
