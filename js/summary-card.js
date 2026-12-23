@@ -381,7 +381,7 @@ export function buildCheckoutNoticeText(b, pets = []) {
     DAYCARE_SIZES[k].forEach(z => L.push(` ${z.label} ${DAYCARE_FIRST3H[k][z.id]} / ${DAYCARE_PRICES[k][z.id]} บาท`));
   });
   L.push(`• ชั่วโมงถัดไป +${DAYCARE_EXTRA_HOUR} บาท (เศษของชั่วโมงคิดเป็น 1 ชั่วโมง)`);
-  L.push(`• รับช่วง 19:00–20:00 น. คิดเหมาเต็มวัน + ${DAYCARE_AFTER_20} บาท/ตัว · ไม่มีเช็คเอาท์หลัง 20:00 น. กรุณารับวันถัดไป`);
+  L.push(`• รับกลับ 19:00–20:00 น. คิด Day care รายชั่วโมง (นับจาก ${time} น.) + ชั่วโมงละ ${DAYCARE_AFTER_20} บาท/ตัว · ไม่มีเช็คเอาท์หลัง 20:00 น. กรุณารับวันถัดไป`);
   L.push('');
   L.push('สะดวกมารับน้องกี่โมงคะ? แจ้งเวลาไว้ได้เลย ทีมงานจะเตรียมน้องให้พร้อมค่ะ 🙏');
   return L.join('\n');
