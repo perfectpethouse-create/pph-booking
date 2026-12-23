@@ -379,6 +379,7 @@ export function renderRegistrations(container) {
         el('span', { class: 'pill ' + (isNew ? 'yellow' : 'green'), style: 'font-size:11px', text: isNew ? 'ยังไม่นำเข้า' : 'นำเข้าแล้ว' }),
         dupeN ? el('span', { class: 'pill red', style: 'font-size:11px', text: `⚠ ส่งซ้ำ ${dupeN} ใบ` }) : null,
         f.signedAt ? el('span', { class: 'pill green', style: 'font-size:11px', text: '✓ เซ็นรับแล้ว' }) : null,
+        f.editedBy === 'customer' ? el('span', { class: 'pill blue', style: 'font-size:11px', text: 'ลูกค้าแก้ไขข้อมูล' }) : null,
       ].filter(Boolean)),
       el('div', { class: 'muted', style: 'font-size:13px;margin-top:4px', text:
         `เข้าพัก ${formatDateTH(f.checkIn)} → ${formatDateTH(f.checkOut)} · สัตว์ ${f.petCount || '?'} ตัว · ส่งเมื่อ ${f.submittedAt ? new Date(f.submittedAt).toLocaleString('th-TH') : '-'}` }),
@@ -434,6 +435,11 @@ export function renderRegistrations(container) {
   _unsub.push(listen('bookings', arr => { _bookings = arr.map(computeBooking); _bookingsLoaded = true; draw(); }));
 }
 
+const editedText = (f, withWho) => {
+  const who = f.editedBy === 'customer' ? 'ลูกค้า' : 'ร้าน' + (withWho && f.editedBy?.includes('@') ? ` (${f.editedBy})` : '');
+  return `แก้ไขล่าสุดโดย${who} เมื่อ ${new Date(f.editedAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}`;
+};
+
 // ── รายละเอียดใบลงทะเบียน ──
 function openDetail(f) {
   const d = parseRaw(f);
@@ -443,6 +449,12 @@ function openDetail(f) {
 
   const wrap = el('div', {});
   wrap.appendChild(el('h2', { text: `ใบลงทะเบียน — ${owner.fullname || f.name || '-'}` }));
+  const editBtn = el('button', { class: 'btn', text: 'แก้ไขข้อมูล' });
+  wrap.appendChild(el('div', { class: 'row', style: 'align-items:center;margin-bottom:12px' }, [
+    editBtn,
+    f.editedAt ? el('span', { class: 'muted', style: 'font-size:12px;flex:1', text: editedText(f, true)
+      + (f.importedAt && f.status !== 'imported' ? ' · โปรไฟล์ลูกค้ายังเป็นข้อมูลเดิม กด "นำเข้าลูกค้า & สัตว์เลี้ยง" เพื่ออัปเดต' : '') }) : null,
+  ]));
 
   // เจ้าของ
   const ownerBox = el('div', { class: 'lineitem' }, [
@@ -533,6 +545,11 @@ function openDetail(f) {
   const m = openModal(wrap);
   fillBookingSection(bookingSlot, f, m);
 
+  editBtn.onclick = async () => {
+    const { openRegistrationEditor } = await import('./registration-edit.js');
+    m.close();
+    openRegistrationEditor(f, { OWNER_LABELS, PET_LABELS, PET_SECTIONS }, openDetail);
+  };
   printBtn.onclick = () => printRegistration(f);
   pdfBtn.onclick = () => {
     toast('เลือกปลายทาง "บันทึกเป็น PDF" ในหน้าต่างที่เปิดขึ้น');
@@ -611,7 +628,9 @@ export function startIdPhotoCleanup() {
   if (_cleanupStarted) return;
   _cleanupStarted = true;
   listen('checkinForms', async arr => {
-    for (const f of arr.filter(f => hasInlinePhotos(f) && !_moving.has(f.id))) {
+    // ใบแก้ไขที่ลูกค้าส่งมา → รวมเข้าใบเดิม (รูปไปพร้อมกัน จึงไม่ผ่านการย้ายรูปข้างล่าง)
+    if (arr.some(f => f.editOf)) import('./registration-edit.js').then(m => m.applyCustomerEdits(arr)).catch(console.error);
+    for (const f of arr.filter(f => !f.editOf && hasInlinePhotos(f) && !_moving.has(f.id))) {
       _moving.add(f.id);
       try { await storePhotos(f, f); } catch (e) { console.warn('ย้ายรูปออกจากใบไม่สำเร็จ', f.id, e); }
       finally { _moving.delete(f.id); }
@@ -769,6 +788,9 @@ function buildRegSheet(f, d, opts = {}) {
       `ลูกค้ายอมรับกฎระเบียบและนโยบายการเข้าพักทางออนไลน์แล้ว เมื่อ ${signedOnlineText(f)}${f.consentPdpa ? ' · ยินยอมให้เก็บสำเนาบัตร (ลบอัตโนมัติ 90 วันหลังเช็คเอาท์)' : ''}` }));
   }
 
+  // ลูกค้าแก้เอง = เซ็นใหม่แล้ว · ร้านแก้ = ลายเซ็นเดิมเซ็นกับข้อมูลก่อนแก้ ต้องบอกไว้ในเอกสาร
+  if (f.editedAt && f.editedBy !== 'customer') sheet.appendChild(el('div', { class: 'reg-print-accept', text: editedText(f) }));
+
   // ── ข้อความยืนยันเหนือช่องเซ็น ──
   sheet.appendChild(el('p', { class: 'intake-confirm', text:
     'ข้าพเจ้าได้ตรวจสอบข้อมูลข้างต้นแล้ว และยืนยันว่าข้อมูลทั้งหมดถูกต้องตรงตามความเป็นจริง' }));
@@ -916,13 +938,17 @@ export async function importToCustomer(f, d, customersList = _customers) {
   const owner = d.owner || {};
   const norm = (t) => (t || '').replace(/\D/g, '');
 
-  const existing = customersList.find(c =>
+  // ใบที่เคยนำเข้าแล้วแก้ชื่อ/เบอร์ทีหลัง ต้องกลับไปที่โปรไฟล์เดิม ไม่สร้างซ้ำ
+  const existing = customersList.find(c => f.customerId && c.id === f.customerId) || customersList.find(c =>
     (owner.phone && c.phone && norm(c.phone) === norm(owner.phone)) ||
     (c.name && c.name === owner.fullname));
 
   // รวมข้อมูลสุขภาพเป็นโน้ตอ่านง่าย — วันหมดอายุวัคซีนให้พนักงานกรอกเอง
   // (ฟอร์มเก็บ "วันที่ฉีดล่าสุด" ระยะคุ้มกันแต่ละเข็มไม่เท่ากัน เดาไม่ได้)
-  const mappedPets = mapFormToPets(d);
+  const oldPets = existing?.pets || [];
+  const mappedPets = mapFormToPets(d).map(p =>
+    ({ ...p, vaccineExpiry: oldPets.find(o => o.name && o.name === p.name)?.vaccineExpiry || '' }));
+  const oldNotes = String(existing?.notes || '').split('\n');
 
   const rec = {
     ...(existing || {}),
@@ -935,10 +961,10 @@ export async function importToCustomer(f, d, customersList = _customers) {
       owner.email && `อีเมล: ${owner.email}`,
       owner.emgName && `ฉุกเฉิน: ${owner.emgName} ${owner.emgPhone || ''}`,
       d.stay?.specialRequest && `คำขอพิเศษ: ${d.stay.specialRequest}`,
-    ].filter(Boolean).join('\n'),
+    ].filter((n, i) => n && (i === 0 || !oldNotes.includes(n))).join('\n'),
   };
-  await save('customers', rec);
-  await save('checkinForms', { ...f, status: 'imported', importedAt: Date.now() });
+  const customerId = await save('customers', rec);
+  await save('checkinForms', { id: f.id, status: 'imported', importedAt: Date.now(), customerId });
   toast(existing
     ? `อัปเดตข้อมูล ${rec.name} + สัตว์เลี้ยง ${mappedPets.length} ตัวแล้ว`
     : `สร้างลูกค้าใหม่ ${rec.name} + สัตว์เลี้ยง ${mappedPets.length} ตัวแล้ว — อย่าลืมกรอกวันหมดอายุวัคซีน`);
