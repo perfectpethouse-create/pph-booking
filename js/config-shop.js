@@ -427,19 +427,22 @@ export function groomingDurationLabel(service) {
   return (service === 'cut' || service === 'bathCut' || service === true)
     ? '2–3 ชั่วโมง' : '1–2 ชั่วโมง';
 }
-// รอบ Grooming ทุกครึ่งชั่วโมง — รอบสุดท้าย 19:00 (ยืนยันกับเจ้าของร้าน 19 ก.ค. 2569)
+// รอบ Grooming ทุกครึ่งชั่วโมง — รอบสุดท้าย 18:00 (ร้านปิด 19:00 · เจ้าของร้านแจ้ง 23 ธ.ค. 2569)
 // เว้นช่วง 12:00–12:30 เป็นเวลาพักกลางวัน
 // (โซนออกกำลังกายยังเป็นรอบเต็มชั่วโมงตามที่ประกาศบนหน้าเว็บ — อย่าเปลี่ยนโดยไม่แก้เว็บด้วย)
-export const GROOMING_SLOTS = (() => {
+// GROOMING_GRID ยาวถึงสิ้นวัน ไว้คำนวณว่าคิวกินเวลาถึงกี่โมง (คิว 18:00 เสร็จหลังรอบสุดท้าย) — รับจองเฉพาะ GROOMING_SLOTS
+const GROOMING_LAST_SLOT = '18:00';
+const GROOMING_GRID = (() => {
   const out = [];
-  for (let m = 9 * 60; m <= 19 * 60; m += 30) {
+  for (let m = 9 * 60; m < 24 * 60; m += 30) {
     const h = Math.floor(m / 60);
     if (h === 12) continue; // พักกลางวัน
     out.push(`${String(h).padStart(2, '0')}:${m % 60 === 0 ? '00' : '30'}`);
   }
   return out;
 })();
-// งานตัดขนใช้เวลานานกว่า จึงต้องเริ่มไม่เกิน 18:00 — รอบ 19:00 รับเฉพาะอาบน้ำ
+export const GROOMING_SLOTS = GROOMING_GRID.filter(t => t <= GROOMING_LAST_SLOT);
+// งานตัดขนใช้เวลานานกว่า จึงต้องเริ่มไม่เกินรอบนี้
 export const GROOMING_CUT_LAST_SLOT = '18:00';
 // จำนวนคิว Grooming ที่รับพร้อมกันต่อรอบ = จำนวนช่าง — ตั้งได้ในหน้าตั้งค่า
 export const DEFAULT_GROOMING_CAPACITY = 1;
@@ -546,23 +549,23 @@ export function petDuration(pet, type) {
 
 // ── กันเวลาคิว Grooming ต่อเนื่อง (ยืนยันกับเจ้าของร้าน 27 ต.ค. 2569) ──
 // กันต่อตัว: อาบน้ำ 1 ชม. · มีตัดขน 2 ชม. · น้องในคิวเดียวกันทำต่อกันทีละตัว (รวมเวลา)
-// คิวกินช่องติดกันใน GROOMING_SLOTS ซึ่งไม่มีรอบพักเที่ยง → งานเลื่อนข้ามพักเองอัตโนมัติ
+// คิวกินช่องติดกันใน GROOMING_GRID ซึ่งไม่มีรอบพักเที่ยง → งานเลื่อนข้ามพักเองอัตโนมัติ
 // shortcut: สมมติคิวเดียวทำทีละตัว — ถ้าร้านมีช่าง ≥2 ทำพร้อมกัน ต้องแบ่งตัวให้ช่างแต่ละคน
 export function groomBlockMin(service) {
   return (service === 'cut' || service === 'bathCut' || service === true)
     ? GROOMING_CUT_MIN : GROOMING_BATH_MIN;
 }
 export const apptBlockMin = a => petsOf(a).reduce((s, p) => s + groomBlockMin(groomServiceOf(p)), 0);
-// รอบที่คิวกิน (นับจากรอบเริ่ม · เลยรอบสุดท้ายก็ตัดทิ้ง) — รอบเริ่มที่ไม่อยู่ในตารางกินแค่ตัวเอง
+// รอบที่คิวกิน (นับจากรอบเริ่ม · เลยรอบสุดท้ายได้) — รอบเริ่มที่ไม่อยู่ในตารางกินแค่ตัวเอง
 export function groomCoveredSlots(time, minutes) {
-  const i = GROOMING_SLOTS.indexOf(time);
+  const i = GROOMING_GRID.indexOf(time);
   if (i < 0) return [time];
-  return GROOMING_SLOTS.slice(i, i + Math.max(1, Math.ceil(minutes / 30)));
+  return GROOMING_GRID.slice(i, i + Math.max(1, Math.ceil(minutes / 30)));
 }
 // รอบแรกที่ว่างหลังช่วงที่กัน ('' = หมดวัน)
 export function groomFreeAt(time, minutes) {
-  const i = GROOMING_SLOTS.indexOf(time);
-  return i < 0 ? '' : GROOMING_SLOTS[i + Math.max(1, Math.ceil(minutes / 30))] || '';
+  const free = GROOMING_GRID[GROOMING_GRID.indexOf(time) + Math.max(1, Math.ceil(minutes / 30))];
+  return GROOMING_GRID.includes(time) && GROOMING_SLOTS.includes(free) ? free : '';
 }
 
 // ── บริการเสริม (add-on) ของโซนออกกำลังกาย: อาบน้ำ/ตัดขน ต่อจากรอบเล่น ──

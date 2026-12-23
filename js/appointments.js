@@ -35,7 +35,7 @@ let _unsub = [];
 
 // ── ตัวช่วยเฉพาะประเภท — รวมความต่างของสองโซนไว้ที่เดียว ──
 // งานที่มีตัดขนใช้เวลานานกว่า จึงเริ่มได้ไม่เกิน GROOMING_CUT_LAST_SLOT (18:00)
-// ส่วนอาบน้ำอย่างเดียวรับได้ถึงรอบสุดท้าย 19:00
+// ส่วนอาบน้ำอย่างเดียวรับได้ถึงรอบสุดท้ายของ GROOMING_SLOTS
 // (เทียบสตริง 'HH:MM' ตรงๆ ได้ เพราะเป็นเลขสองหลักเรียงตามเวลาอยู่แล้ว)
 export function slotsFor(type, service = 'bath') {
   if (type === 'exercise') return EXERCISE_SLOTS;
@@ -801,7 +801,7 @@ export function openAppointmentForm(existing, dateHint = todayISO(), prefill = {
       const grid = (list) => el('div', { class: 'ap-slots', role: 'radiogroup', 'aria-label': 'รอบเวลา' }, list.map(tile));
       const slots = isEx ? EXERCISE_SLOTS : GROOMING_SLOTS;
       if (isEx) { slotsWrap.appendChild(grid(slots)); return; }
-      // Grooming 19 รอบ → แบ่งช่วงให้กวาดตาง่าย
+      // Grooming 17 รอบ → แบ่งช่วงให้กวาดตาง่าย
       [['เช้า', t => t < '12:00'], ['บ่าย', t => t >= '12:00' && t < '18:00'], ['เย็น', t => t >= '18:00']].forEach(([label, inRange], i) => {
         const list = slots.filter(inRange);
         if (!list.length) return;
@@ -878,7 +878,7 @@ export function openAppointmentForm(existing, dateHint = todayISO(), prefill = {
               }));
               if (done.length) toast(`คอร์สครบแล้ว: ${done.join(', ')} · ถ้าต่อคอร์สแล้ว เลือกคอร์สใหม่ได้เลย`);
             }
-            // รอบที่เลือกไว้อาจใช้ไม่ได้กับบริการครั้งก่อน (เช่นมีตัดขน แต่เลือกรอบ 19:00)
+            // รอบที่เลือกไว้อาจใช้ไม่ได้กับบริการครั้งก่อน (เช่นมีตัดขน แต่เลือกรอบท้ายๆ)
             if (draft.time && !slotsFor(draft.type, cardService(draft)).includes(draft.time)) draft.time = '';
             usedPrev = true;
             rerender();

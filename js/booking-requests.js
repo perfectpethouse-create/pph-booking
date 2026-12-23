@@ -447,7 +447,7 @@ export function apptDraftFromOnline(r, o) {
   ].filter(Boolean).join('\n');
   const pet = { petName: r.petname || '', petType: o.pet, size: o.size, coatType: o.coat || 'short', groomService: o.service };
   return {
-    type: 'grooming', date: o.date, time: o.time,
+    type: 'grooming', date: o.date, time: slotsFor('grooming', o.service).includes(o.time) ? o.time : '',
     customerName: r.owner || '', phone: r.phone || '',
     pets: Array.from({ length: Math.max(1, Number(o.pets) || 1) }, (_, i) => ({ ...pet, petName: i ? '' : pet.petName })),
     status: 'จองแล้ว', notes, source: 'web', onlineCode: o.code, fromWebRequest: r.id,
