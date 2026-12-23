@@ -188,3 +188,18 @@ export function checkPost(s, p) {
   out.push(med ? [0, `คำว่า “${med[0]}” อาจฟังเกินจริง ลองอ่านอีกครั้ง`] : [1, 'ไม่พบคำรับประกันผลหรือคำเกินจริง']);
   return out;
 }
+
+// ผลคัดเรื่องจาก AI: เก็บเฉพาะเลขข้อที่มีจริง ไม่ซ้ำ · ลิงก์ ชื่อเว็บ วันที่ ใช้ของจริงจากรายการเสมอ
+export function cleanPicks(picks, items) {
+  const seen = new Set(), s = (x, n) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+  return (Array.isArray(picks) ? picks : []).filter((p) => items[p?.no - 1] && !seen.has(p.no) && seen.add(p.no)).slice(0, 10)
+    .map((p) => ({ ...items[p.no - 1], title: s(p.title, 120) || items[p.no - 1].t, why: s(p.why, 160) }));
+}
+// ไม่มี AI: เรียงใหม่สุดก่อน เรื่องที่ไม่มีวันที่ไปท้าย · เว็บละไม่เกิน 3 เรื่อง สลับไทย-ต่างประเทศ · มีคำค้นก็กรองตรงตัว
+export function plainPicks(items, q) {
+  const w = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const org = {}, l = items.filter((x) => w.every((k) => (x.t + ' ' + x.sum).toLowerCase().includes(k))).sort((a, b) => (b.d || '').localeCompare(a.d || ''))
+    .filter((x) => w.length || (org[x.org] = (org[x.org] || 0) + 1) <= 3);
+  const th = l.filter((x) => x.th), en = l.filter((x) => !x.th);
+  return th.flatMap((x, i) => [x, en[i]]).concat(en.slice(th.length)).filter(Boolean).slice(0, 12).map((x) => ({ ...x, title: x.t, why: '' }));
+}

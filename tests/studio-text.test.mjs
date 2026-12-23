@@ -1,6 +1,6 @@
 // ทดสอบกติกาข้อความของสตูดิโอคอนเทนต์ — รัน: node tests/studio-text.test.mjs
 import assert from 'node:assert/strict';
-import { layout, fillPrice, fitScores, rateHook, draftHooks, cleanDraft, strayNumbers, postParts, checkPost, SHOP, KINDS } from '../js/studio-text.js';
+import { layout, cleanPicks, plainPicks, fillPrice, fitScores, rateHook, draftHooks, cleanDraft, strayNumbers, postParts, checkPost, SHOP, KINDS } from '../js/studio-text.js';
 
 // ราคาเติมจากหน้าตั้งค่า ไม่มีราคาค้างเป็น {ชื่อ}
 const price = { roomCat: 690, park: 700, pool: 1290, bathDog: 350, bathCat: 450 };
@@ -27,6 +27,13 @@ assert.equal(layout('เปิดเรื่อง 2.5 กก. ดังนี�
 assert.equal(layout('ถาม: ก ตอบ: ข\nถาม: ค ตอบ: ง'), 'ถาม: ก\nตอบ: ข\n\nถาม: ค\nตอบ: ง');
 assert.equal(layout('ขั้นที่ 1 ก\nขั้นที่ 2 ข'), 'ขั้นที่ 1 ก\n\nขั้นที่ 2 ข');
 assert.equal(cleanDraft({ ...raw, body: ['ย่อหน้าแรกของเนื้อหาที่ยาวพอสมควร', '□ ข้อหนึ่งที่ต้องเช็ก', '□ ข้อสองที่ต้องเช็ก'] }).body, 'ย่อหน้าแรกของเนื้อหาที่ยาวพอสมควร\n\n□ ข้อหนึ่งที่ต้องเช็ก\n□ ข้อสองที่ต้องเช็ก');
+
+// ผลคัดข่าวจาก AI: ลิงก์ต้องมาจากรายการจริงเสมอ เลขข้อมั่ว/ซ้ำต้องถูกทิ้ง
+const news = [{ t: 'ก หมา', url: 'https://a/1', d: '2026-01-01', sum: '' }, { t: 'ข แมว', url: 'https://a/2', d: '', sum: '' }, { t: 'ค หมา', url: 'https://a/3', d: '2026-12-01', sum: '' }];
+assert.deepEqual(cleanPicks([{ no: 2, title: 'ใหม่', why: 'x', url: 'javascript:1' }, { no: 2 }, { no: 9 }, { no: 0 }, null, { no: 1 }], news).map((x) => [x.url, x.title]), [['https://a/2', 'ใหม่'], ['https://a/1', 'ก หมา']]);
+assert.deepEqual(cleanPicks('พัง', news), []);
+assert.deepEqual(plainPicks(news, '').map((x) => x.url.at(-1)), ['3', '1', '2']);
+assert.deepEqual(plainPicks(news, 'แมว').map((x) => x.title), ['ข แมว']);
 
 // คะแนนกลุ่ม: เรื่องแมวต้องไม่แนะนำกลุ่มพาน้องหมาออกวิ่ง
 const f = fitScores({ t: 'แมวเครียดจากเสียงดัง ดูแลยังไง', sum: '' });

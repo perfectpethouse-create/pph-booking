@@ -201,6 +201,11 @@
 .cs-dlg .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .cs-dlg .acts .btn { min-height: 42px; font-size: 14px; }
 
+.cs-ask { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; margin-bottom: 12px; } .cs-ask .field { margin: 0; } .cs-ask .btn { min-height: 46px; }
+.cs-story .cs-topic { grid-template-columns: minmax(0, 1fr) 20px; padding: 14px 16px 4px 18px; } .cs-story .why { display: block; }
+.cs-orig { display: inline-flex; align-items: center; min-height: 40px; padding: 0 18px 6px; font-size: 13.5px; font-weight: 600; color: var(--accent-dark); }
+.cs-old { display: flex; gap: 9px; align-items: flex-start; margin: 0 0 4px; padding: 10px 14px; border-radius: 12px; background: #FFF3DC; color: #6B4700; font-size: 13.5px; } .cs-old svg { width: 17px; height: 17px; flex-shrink: 0; margin-top: 2px; } .cs-story .cs-old { margin: 0 18px 12px; }
+#paste { margin-top: 18px; }
 @media (max-width: 1240px) { .cs-hooks { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cs-srcs { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cs-styles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1120px) and (min-width: 761px) { .cs-grid { grid-template-columns: minmax(0, 1fr) 300px; } .cs-photos { grid-template-columns: repeat(4, minmax(0, 1fr)); } .cs-ctas { grid-template-columns: 1fr; } }
 @media (max-width: 960px) { .cs-hooks, .cs-people { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -217,6 +222,7 @@
   .cs-grid.pic .cs-cap, .cs-grid.pic .cs-cmt, .cs-grid.pic .cs-post-h { display: none; }
   .cs-main .seg { display: flex; width: 100%; } .cs-main .seg-btn { flex: 1; padding: 0 6px; min-height: 42px; }
   .cs-chip, .cs-date { min-height: 44px; }
+  .cs-ask { grid-template-columns: 1fr; } .cs-orig { min-height: 44px; }
   .cs-day { grid-template-columns: 62px minmax(0, 1fr); gap: 10px; padding: 13px 14px; }
   .cs-item { grid-template-columns: 46px minmax(0, 1fr); } .cs-item img { width: 46px; height: 58px; }
   .cs-item .pill { grid-column: 2; justify-self: start; margin-top: -8px; }

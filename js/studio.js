@@ -9,9 +9,9 @@ import { escapeHtml as esc, toast, openModal, confirmDialog, getSettings, curren
 import { icons } from './icons.js';
 import { GROOMING_PRICES } from './config-shop.js';
 import { compressImage } from './announcements.js';
-import { PEOPLE, PROMO, STYLES, KINDS, fitScores, rateHook, draftHooks, cleanDraft, postParts, checkPost } from './studio-text.js';
-import { SITE, loadArticles, loadArticle, coverOk, shopTopics, ownTopic, pasteTopic } from './studio-source.js';
-import { writer, writeError } from './studio-ai.js';
+import { PEOPLE, PROMO, STYLES, KINDS, fitScores, rateHook, draftHooks, cleanDraft, postParts, checkPost, plainPicks } from './studio-text.js';
+import { SITE, loadArticles, loadArticle, coverOk, shopTopics, ownTopic, pasteTopic, findStories, readStory } from './studio-source.js';
+import { writer, writeError, finder } from './studio-ai.js';
 import { PLAIN, drawPost, renderPost } from './studio-draw.js';
 
 const KEEP_PHOTO_DAYS = 60;  // โพสต์แล้วเกินนี้ ลบรูปเต็ม เหลือรูปเล็ก (ไม่ให้ฐานข้อมูลฟรีและไฟล์สำรองบวม)
@@ -25,12 +25,19 @@ const photoUrl = (k) => `${SITE}images/pph/${k}.jpg`;
 
 const SOURCES = {
   web: { ic: 'globe', k: 'บทความของร้าน', t: 'บทความบน perfectbkk.com', s: 'นำบทความที่เคยลงเว็บมาทำเป็นโพสต์ พร้อมลิงก์กลับไปอ่านต่อ', p: 'จุดเด่น: พาคนเข้าเว็บของเรา' },
-  vet: { ic: 'shield', k: 'แหล่งสัตวแพทย์', t: 'วางบทความจากเว็บหมอ', s: 'คัดลอกจาก VCA, Cornell, ASPCA มาวาง แล้วให้ AI สรุปเป็นภาษาไทย', p: 'จุดเด่น: อ้างอิงต้นฉบับได้' },
+  vet: { ic: 'shield', k: 'แหล่งสัตวแพทย์', t: 'ให้ AI หาบทความจากเว็บหมอ', s: 'ค้นจาก VCA และ Cornell แล้วสรุปเป็นภาษาไทย หรือวางเนื้อหาเอง', p: 'จุดเด่น: อ้างอิงต้นฉบับได้' },
   shop: { ic: 'store', k: 'ข้อมูลของร้าน', t: 'เรื่องของร้านเรา', s: 'ตารางวัน บริการ ราคา และรอบสนาม จากข้อมูลจริงของร้าน', p: 'จุดเด่น: ชวนลูกค้ามาใช้บริการ' },
-  hot: { ic: 'megaphone', k: 'ข่าวหมาแมว', t: 'หยิบข่าวมาเล่าใหม่', s: 'วางเนื้อข่าวที่เจอ แล้วให้ AI เรียบเรียงใหม่พร้อมใส่ที่มา', p: 'จุดเด่น: ชวนคนแชร์และคุยในคอมเมนต์' },
+  hot: { ic: 'megaphone', k: 'ข่าวหมาแมว', t: 'ให้ AI หาข่าวมาเล่าใหม่', s: 'ค้นจากเว็บสัตว์เลี้ยงไทยและต่างประเทศ หรือวางข่าวที่เจอเอง', p: 'จุดเด่น: ชวนคนแชร์และคุยในคอมเมนต์' },
   own: { ic: 'studio', k: 'เขียนเอง', t: 'พิมพ์เรื่องที่อยากเล่า', s: 'ใส่หัวข้อกับประเด็นสั้น ๆ แล้วให้ระบบจัดเป็นโพสต์', p: 'จุดเด่น: เล่าเรื่องที่เพิ่งเกิดที่ร้านได้' },
 };
 const VET_SITES = [['VCA Animal Hospitals', 'https://vcahospitals.com/know-your-pet'], ['Cornell (แมว)', 'https://www.vet.cornell.edu/departments-centers-and-institutes/cornell-feline-health-center/health-information/feline-health-topics'], ['ASPCA', 'https://www.aspca.org/pet-care']];
+// ผลค้นหาข่าว/บทความ แยกตามแหล่ง เก็บไว้ระหว่างเปิดหน้านี้ สลับแหล่งไปมาแล้วไม่หาย
+const newFind = () => ({ q: '', where: 'all', items: null, loading: '', err: '', note: '' });
+const found = { hot: newFind(), vet: newFind() };
+const FIND = {
+  hot: { h: 'ให้ AI หาข่าวให้', ph: 'เช่น อากาศร้อน พาหมาเที่ยว แมวเครียด', b: 'หาข่าวให้หน่อย', from: 'ค้นจาก Dogilike, บ้านและสวน Pets, Howl, Kapook Pet และเว็บต่างประเทศ ScienceDaily, ASPCA, dvm360, Modern Cat', tips: ['อากาศร้อน', 'พาน้องเที่ยว', 'พฤติกรรมแมว', 'งานวิจัยใหม่'] },
+  vet: { h: 'ให้ AI หาบทความให้', ph: 'เช่น ฮีทสโตรก เห็บหมัด แมวไม่กินน้ำ', b: 'หาบทความให้หน่อย', from: 'ค้นจาก VCA Animal Hospitals และ Cornell University บทความต้นฉบับเป็นภาษาอังกฤษ AI สรุปเป็นไทยให้', tips: ['ฮีทสโตรก', 'เห็บหมัด', 'ฟันและช่องปาก', 'แมวเครียด'] },
+};
 const GROUPS = { all: ['ทั้งหมด'], dog: ['หมา', /หมา|สุนัข/], cat: ['แมว', /แมว/], groom: ['อาบน้ำ ดูแลขน', /อาบน้ำ|ตัดขน|แปรงขน|โกนขน|ขน|เล็บ|Groom/i], board: ['พฤติกรรม ฝากเลี้ยง', /ฝาก|โรงแรม|พฤติกรรม|เครียด|กังวล|เที่ยว|เดินทาง|อยู่บ้านตัวเดียว/] };
 
 // ── วันที่ ──
@@ -47,7 +54,7 @@ const setPref = (k, v) => { prefs[k] = v; try { localStorage.setItem(PREF, JSON.
 
 const fresh = (date) => ({
   step: 1, src: 'web', group: 'all', sort: 'new', q: '', more: 8, form: { t: '', pts: '', src: '', org: '', url: '', text: '' },
-  topic: null, open: '', person: 'all', style: 'news', hooks: null, hook: -1, hookText: '', body: '', gen: '', headline: '', genHead: '', notice: '',
+  topic: null, open: '', paste: false, person: 'all', style: 'news', hooks: null, hook: -1, hookText: '', body: '', gen: '', headline: '', genHead: '', notice: '',
   cta: 'chat', place: 'caption', linkAt: 'caption', links: prefs.links || ['book', 'art'], contact: (prefs.contact || ['line', 'ig']).filter((k) => k !== 'tel'), // เบอร์โทรกดใส่เป็นรายโพสต์ ไม่จำข้ามโพสต์ (กายสั่ง 24 ธ.ค. 2569)
  
   pic: 'shop', photo: 'dog-cozy-main', upload: '', plain: prefs.plain || 'cream', look: 'news', side: '', date: date || addDay(1), time: '08:00', loading: false,
@@ -121,20 +128,43 @@ function webList() {
   return l.slice(0, st.more).map((a) => topicCard(st.topic?.id === a.id ? st.topic : a, a.cover, `ลงเว็บ ${thDate(a.d, 1)}`)).join('') + (l.length > st.more ? btn('more', `ดูเพิ่ม (เหลืออีก ${l.length - st.more} เรื่อง)`, 'ghost') : '');
 }
 const SHOP_META = { 'shop-day': 'ตารางวันของน้องที่มาพัก', 'shop-groom': 'รายการบริการและราคา', 'shop-park': 'รอบเวลาและราคา' };
+const isFind = () => st.src === 'hot' || st.src === 'vet';
+function storyCard(x) {
+  const on = st.open === x.url, meta = [x.org, x.d ? thDate(x.d, 1) : 'ไม่ระบุวันที่', x.th ? '' : 'ต่างประเทศ', posts.some((p) => p.tid === x.url) ? 'ทำโพสต์แล้ว' : ''].filter(Boolean).join(' · ');
+  return `<div class="cs-it cs-story ${on ? 'on' : ''}"><button type="button" class="cs-topic" data-act="story" data-v="${esc(x.url)}" aria-expanded="${on}"><div><span class="m">${esc(meta)}</span><b>${esc(x.title)}</b>${x.why ? `<span class="m why">${esc(x.why)}</span>` : ''}</div><span class="chev">${ic('chevronRight')}</span></button>
+    <a class="cs-orig" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">อ่านต้นฉบับ</a>${on ? (st.topic?.id === x.url ? oldNote(st.topic) + panelHTML() : '<div class="cs-panel"><p class="cs-note">กำลังอ่านเนื้อหาจากต้นฉบับ…</p></div>') : ''}</div>`;
+}
+const oldNote = (t) => (t.isNews && !(t.d >= addDay(-60)) ? `<p class="cs-old">${ic('alert')}<span>${t.d ? `เรื่องนี้ลงไว้ตั้งแต่ ${thDate(t.d, 1)}` : 'ต้นฉบับไม่บอกวันที่ลง อาจเป็นเรื่องเก่า'} เช็กก่อนว่ายังเป็นปัจจุบัน และอย่าเล่าเหมือนเพิ่งเกิด</span></p>` : '');
+function storyList() {
+  const f = found[st.src];
+  if (f.loading) return `<p class="cs-sub" role="status">${f.loading}</p>${'<div class="cs-skel" style="height:92px"></div>'.repeat(3)}`;
+  if (f.err) return `<div class="cs-err"><p>${esc(f.err)}</p>${btn('find', 'ลองใหม่', 'primary')}</div>`;
+  if (!f.items) return '';
+  if (!f.items.length) return `<p class="cs-sub">ยังไม่เจอเรื่องที่ตรง ลองใช้คำอื่น หรือเว้นช่องค้นหาว่างให้ AI เลือกเรื่องเด่นให้</p>`;
+  const l = f.items.filter((x) => f.where === 'all' || x.th === (f.where === 'th'));
+  return `${f.note ? `<p class="cs-old">${ic('alert')}<span>${esc(f.note)}</span></p>` : ''}${st.src === 'hot' ? `<div class="cs-chips">${chips('where', [['all', `ทั้งหมด ${f.items.length}`], ['th', 'เว็บไทย'], ['en', 'ต่างประเทศ']], f.where)}</div>` : ''}${l.map(storyCard).join('') || '<p class="cs-sub">รอบนี้ไม่มีเรื่องจากกลุ่มนี้ ลองกดค้นหาอีกครั้ง</p>'}`;
+}
+function findHTML() {
+  const f = found[st.src], c = FIND[st.src];
+  return `<div class="d-card cs-ownbox"><div class="cs-ask">${field('f-find', 'อยากได้เรื่องอะไร (เว้นว่างได้)', f.q, { ph: c.ph, attr: 'type="search" enterkeyhint="search" maxlength="80"' })}${btn('find', ic('search') + c.b, 'primary', f.loading ? 'disabled' : '')}</div>
+    <div class="cs-chips">${chips('tip', c.tips.map((t) => [t, t]), f.q)}</div><p class="cs-note">${c.from}</p></div>`;
+}
 function listHTML() {
+  if (isFind()) return storyList();
   if (st.src === 'web') return webList();
   if (st.src === 'shop') return shopTopics(price()).map((t) => topicCard(t, photoUrl(t.photo), SHOP_META[t.id])).join('');
-  return st.topic ? `<div class="cs-it on">${panelHTML()}</div>` : '';
+  return pastedHTML();
 }
+const pastedHTML = () => (st.topic && (st.topic.own || st.topic.id === 'paste') ? `<div class="cs-it on" id="pasted">${panelHTML()}</div>` : '');
 const privacy = '<p class="cs-note">อย่าใส่ชื่อ เบอร์ หรือข้อมูลลูกค้า เพราะข้อความนี้ส่งให้ AI ของ Google อ่าน</p>';
 function formHTML() {
   const f = st.form;
   if (st.src === 'own') return `<div class="d-card cs-ownbox">${field('f-t', 'หัวข้อ', f.t, { ph: 'เช่น น้องหมาไม่ยอมให้เช็ดเท้า' })}${field('f-pts', 'ประเด็นที่อยากบอก บรรทัดละ 1 ข้อ', f.pts, { rows: 4 })}${field('f-src', 'แหล่งอ้างอิง (ถ้ามี)', f.src, { ph: 'ชื่อแหล่งหรือลิงก์' })}${btn('use', 'ใช้เรื่องนี้', st.topic ? '' : 'primary')}${privacy}</div>`;
   if (st.src !== 'vet' && st.src !== 'hot') return '';
   const hot = st.src === 'hot';
-  return `${hot ? '' : `<p class="cs-links"><span>เปิดหาเรื่อง:</span>${VET_SITES.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join('')}</p>`}<div class="d-card cs-ownbox"><p class="cs-sub">เปิดหน้า${hot ? 'ข่าว' : 'บทความ'} คัดลอกเนื้อหามาวาง แล้ว AI จะเรียบเรียงใหม่เป็นคำของเรา${hot ? ' เลี่ยงข่าวที่ยังกล่าวหากันอยู่และข่าวสัตว์บาดเจ็บ' : ''}</p>
+  return `<details class="cs-past" id="paste" ${st.paste ? 'open' : ''}><summary>หรือวางเนื้อหาที่เจอมาเอง</summary>${hot ? '' : `<p class="cs-links"><span>เปิดหาเรื่อง:</span>${VET_SITES.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join('')}</p>`}<div class="d-card cs-ownbox"><p class="cs-sub">เปิดหน้า${hot ? 'ข่าว' : 'บทความ'} คัดลอกเนื้อหามาวาง แล้ว AI จะเรียบเรียงใหม่เป็นคำของเรา${hot ? ' เลี่ยงข่าวที่ยังกล่าวหากันอยู่และข่าวสัตว์บาดเจ็บ' : ''}</p>
     ${field('f-t', hot ? 'หัวข้อข่าว' : 'หัวข้อ', f.t)}<div class="row">${field('f-org', hot ? 'ชื่อสำนักข่าว' : 'ชื่อเว็บหรือโรงพยาบาล', f.org, { ph: hot ? 'เช่น Thai PBS' : 'เช่น VCA Animal Hospitals' })}${field('f-url', 'ลิงก์ต้นฉบับ', f.url, { ph: 'https://', attr: 'type="url" inputmode="url"' })}</div>
-    ${field('f-text', 'วางเนื้อหาตรงนี้', f.text, { rows: 7 })}${btn('use', 'ใช้เรื่องนี้', st.topic ? '' : 'primary')}${privacy}</div>`;
+    ${field('f-text', 'วางเนื้อหาตรงนี้', f.text, { rows: 7 })}${btn('use', 'ใช้เรื่องนี้', st.topic ? '' : 'primary')}${privacy}</div>${pastedHTML()}</details>`;
 }
 
 const whyHTML = (w) => `<ul class="cs-why">${w.map((y) => `<li class="${y.g ? '' : 'no'}">${ic(y.g ? 'check' : 'minus')}<span><b>${y.label}</b> ${y.d}</span><em>${y.g}/${y.w}</em></li>`).join('')}</ul>`;
@@ -142,10 +172,10 @@ const topWhy = (w) => [...w].filter((y) => y.g).sort((a, b) => b.g / b.w - a.g /
 const STEP = {
   1: () => `<h2>เลือกแหล่งที่มาของเนื้อหา</h2><p class="cs-sub">แต่ละแหล่งให้โพสต์คนละแบบ เลือกได้ใหม่ทุกครั้ง</p>
     <div class="cs-srcs" role="group" aria-label="แหล่งที่มา">${Object.entries(SOURCES).map(([k, s]) => `<button type="button" class="cs-opt cs-src" data-act="src" data-v="${k}" ${press(st.src === k)}><span class="tile">${ic(s.ic)}</span><span class="k">${s.k}${k === 'web' && articles ? ` · ${articles.length} เรื่อง` : ''}</span><b>${s.t}</b><span class="d">${s.s}</span><span class="p">${s.p}</span></button>`).join('')}</div>
-    <h2 class="cs-h2b">${{ own: 'เล่าเรื่องที่อยากโพสต์', vet: 'วางบทความที่เลือก', hot: 'วางข่าวที่เลือก' }[st.src] || 'เลือกเรื่อง'}</h2>
+    <h2 class="cs-h2b">${{ own: 'เล่าเรื่องที่อยากโพสต์', vet: FIND.vet.h, hot: FIND.hot.h }[st.src] || 'เลือกเรื่อง'}</h2>
     ${st.src === 'web' ? `<div class="cs-find">${field('f-q', 'ค้นหา', st.q, { ph: 'เช่น เห็บ ตัดเล็บ แมวเครียด', attr: 'type="search"' })}<div class="field"><label for="f-sort">เรียงตาม</label><select id="f-sort"><option value="new">ใหม่ล่าสุด</option><option value="score" ${st.sort === 'score' ? 'selected' : ''}>คะแนนมากสุด</option></select></div></div>
-    <div class="cs-chips" id="groups">${chips('group', Object.entries(GROUPS).map(([k, g]) => [k, g[0]]), st.q ? '' : st.group)}</div>` : formHTML()}
-    <div class="cs-topics" id="topics">${listHTML()}</div>`,
+    <div class="cs-chips" id="groups">${chips('group', Object.entries(GROUPS).map(([k, g]) => [k, g[0]]), st.q ? '' : st.group)}</div>` : isFind() ? findHTML() : formHTML()}
+    <div class="cs-topics" id="topics">${listHTML()}</div>${isFind() ? formHTML() : ''}`,
 
   2: () => `<div class="cs-hh"><div><h2>เลือกฮุค${st.hooks ? ` จาก ${st.hooks.length} แบบ` : ''}</h2><p class="cs-sub">${st.loading ? 'AI กำลังอ่านเรื่องและเขียนฮุคพร้อมเนื้อหา ใช้เวลาราวครึ่งนาที' : 'เรียงจากคะแนนความน่าสนใจมากไปน้อย คะแนนมาจากเกณฑ์ในการ์ด ไม่ใช่ยอดจริงจากเพจ'}</p></div><div class="cs-ctx"><span>${ic(PEOPLE[st.person].ic)}${PEOPLE[st.person].t}</span><span>${ic(STYLES[st.style].ic)}${STYLES[st.style].t}</span>${btn('go', 'เปลี่ยน', 'ghost sm', 'data-v="1"')}</div></div>
     ${st.notice ? `<div class="cs-warn" role="status"><span>${esc(st.notice)}</span>${writer.ready() && !st.loading ? btn('again', 'ให้ AI ลองใหม่', 'sm') : ''}</div>` : ''}
@@ -278,6 +308,43 @@ async function fetchList() {
   if (root?.isConnected && tab === 'make' && st.step === 1 && st.src === 'web') { reList(); const k = $('.cs-src[data-v=web] .k'); if (k && articles) k.textContent = `${SOURCES.web.k} · ${articles.length} เรื่อง`; }
 }
 
+// ── ให้ AI หาข่าว: เซิร์ฟเวอร์เว็บรวบรวมหัวข้อจริง → AI คัด (AI ล่มก็ยังเห็นรายการล่าสุด) ──
+async function findNow() {
+  const src = st.src, f = found[src], kind = src === 'hot' ? 'news' : 'vet', q = f.q.trim(); if (f.loading) return;
+  const say = (t) => { f.loading = t; if (root?.isConnected && tab === 'make' && st.step === 1 && st.src === src) { reList(); const b = $('.cs-ask [data-act=find]'); if (b) b.disabled = !!t; } };
+  if (st.open) { st.open = ''; st.topic = null; reset(); }
+  Object.assign(f, { items: null, err: '', note: '', where: 'all' }); say('กำลังเปิดดูเว็บต้นทาง…');
+  try {
+    let ai = finder.ready(), words = q, why = '';
+    if (kind === 'vet' && /[ก-๙]/.test(q)) {
+      try { if (!ai) throw new Error('ไม่มี AI'); words = (await finder.terms(q)).join(','); } catch (e) { console.error(e); f.err = 'เว็บสัตวแพทย์เป็นภาษาอังกฤษ ต้องให้ AI แปลคำค้นก่อน แต่ตอนนี้ AI ยังไม่ตอบ ลองใหม่ หรือพิมพ์คำอังกฤษ เช่น heat stroke'; return; }
+    }
+    const got = await findStories(kind, words);
+    if (ai && got.items.length) {
+      say(`เจอ ${got.items.length} หัวข้อ AI กำลังคัดเรื่องที่เหมาะกับเพจร้าน ใช้เวลาราวครึ่งนาที`);
+      try { f.items = await finder.pick({ items: got.items, q, kind, today: addDay(0) }); } catch (e) { console.error(e); why = writeError(e); }
+    } else if (!ai) why = 'AI ใช้ได้เฉพาะในแอปจริง';
+    if (!f.items) { f.items = plainPicks(got.items, kind === 'vet' ? '' : q); f.note = `${why} ระหว่างนี้แสดงหัวข้อล่าสุดที่ยังไม่ผ่านการคัด`; }
+    else if (got.failed.length) f.note = `รอบนี้เปิดไม่ได้: ${got.failed.join(', ')}`;
+  } catch (e) { console.error(e); f.err = navigator.onLine === false ? 'อินเทอร์เน็ตหลุด ต่อเน็ตแล้วลองใหม่' : 'หาข่าวไม่สำเร็จ ลองใหม่อีกครั้ง หรือวางเนื้อหาเองด้านล่าง'; }
+  finally { say(''); }
+}
+async function openStory(url) {
+  const s = st, x = found[s.src].items.find((i) => i.url === url);
+  if (s.open === url) { s.open = ''; s.topic = null; reset(); return stay('story', url); }
+  s.open = url; s.topic = null; reset(); stay('story', url);
+  let p = null; try { p = await readStory(x); } catch (e) { console.error(e); }
+  if (st !== s || s.open !== url) return;
+  if (!p || p.text.length < 200) { // อ่านอัตโนมัติไม่ได้ → เติมหัวข้อกับลิงก์ให้ เหลือวางเนื้อหา
+    s.open = ''; s.paste = true; s.form = { ...s.form, t: x.title, org: x.org, url: x.url, text: '' };
+    if (tab !== 'make' || s.step !== 1) return;
+    render(); toast('อ่านเนื้อหาหน้านี้อัตโนมัติไม่ได้ กด “อ่านต้นฉบับ” แล้วคัดลอกเนื้อหามาวาง', 4500); return $('#f-text').focus();
+  }
+  const d = x.d || p.d;
+  setTopic({ ...pasteTopic({ t: x.title, org: x.org, url: p.url, text: (d ? `วันที่เผยแพร่: ${d}\n` : '') + p.text }, s.src === 'hot'), id: url, d });
+  if (tab === 'make' && s.step === 1) stay('story', url);
+}
+
 async function copyText(p) {
   const s = p.cap + (p.cmt ? '\n\n--- คอมเมนต์แรก ---\n\n' + p.cmt : '');
   try { await navigator.clipboard.writeText(s); toast('คัดลอกข้อความแล้ว'); } catch { toast('คัดลอกไม่สำเร็จ ลองเลือกข้อความเอง'); }
@@ -321,6 +388,7 @@ const flip = (k) => (v) => { st[k] = st[k].includes(v) ? st[k].filter((x) => x !
 const ACT = {
   tab: (v) => { tab = v; render(); },
   src: (v) => { const form = st.form; st = { ...fresh(st.date), form, src: v }; stay('src', v); if (v === 'web' && !articles) fetchList(); },
+  find: findNow, story: openStory, where: (v) => { found[st.src].where = v; stay('where', v); }, tip: (v) => { found[st.src].q = v; stay('tip', v); findNow(); },
   more: () => { st.more += 10; reList(); }, reload: () => { fetchList(); reList(); },
   group: (v) => { st.group = v; st.q = ''; st.more = 8; stay('group', v); },
   topic: async (v) => {
@@ -337,7 +405,7 @@ const ACT = {
     const f = st.form, own = st.src === 'own', need = own ? [['t', 'หัวข้อ'], ['pts', 'ประเด็นอย่างน้อย 1 ข้อ']] : [['t', 'หัวข้อ'], ['org', 'ชื่อแหล่งที่มา'], ['text', 'เนื้อหา']];
     const miss = need.find(([k]) => !f[k].trim()); if (miss) { toast(`ใส่${miss[1]}ก่อน`); return $('#f-' + miss[0]).focus(); }
     if (!own && f.text.trim().length < 200) { toast('เนื้อหาสั้นเกินไป วางมาทั้งเรื่องเพื่อให้ AI สรุปได้ถูก', 3500); return $('#f-text').focus(); }
-    setTopic(own ? ownTopic(f) : pasteTopic(f, st.src === 'hot')); render(); $('.cs-panel').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    st.open = ''; st.paste = !own; setTopic(own ? ownTopic(f) : pasteTopic(f, st.src === 'hot')); render(); $('#pasted').scrollIntoView({ block: 'start', behavior: 'smooth' });
   },
   gen: () => { if (st.hooks || st.loading) { st.step = 2; return render(1); } generate(writer.ready() && !st.topic.shop); },
   again: async () => { if (st.body !== st.gen && !(await confirmDialog('เนื้อหาที่แก้ไว้จะถูกแทนด้วยชุดใหม่ เขียนใหม่เลยไหม?', { okText: 'เขียนใหม่' }))) return; generate(true); },
@@ -357,6 +425,7 @@ const ACT = {
 };
 const FORM = ['t', 'pts', 'src', 'org', 'url', 'text'];
 const INPUT = {
+  'f-find': (v) => { found[st.src].q = v; root.querySelectorAll('[data-act=tip]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === v)); },
   'f-q': (v) => { st.q = v; st.more = 8; reList(); root.querySelectorAll('[data-act=group]').forEach((b) => b.setAttribute('aria-pressed', !v && b.dataset.v === st.group)); },
   'f-hook': (v) => { st.hookText = v; refreshPreview(); }, 'f-body': (v) => { st.body = v; refreshPreview(); },
   'f-head': (v) => { st.headline = v; drawPreview(); }, 'f-side': (v) => { st.side = v; drawPreview(); },
@@ -371,6 +440,8 @@ const CHANGE = {
 function listenTo(node) {
   node.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) ACT[b.dataset.act](b.dataset.v); });
   node.addEventListener('input', (e) => INPUT[e.target.id]?.(e.target.value));
+  node.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'f-find' && !e.isComposing) { e.preventDefault(); findNow(); } });
+  node.addEventListener('toggle', (e) => { if (e.target.id === 'paste') st.paste = e.target.open; }, true);
   node.addEventListener('change', (e) => CHANGE[e.target.id]?.(e.target));
 }
 
