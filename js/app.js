@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════
 // app.js — จุดเริ่มต้น: boot DB, ล็อกอิน, และ router สลับหน้า
 // ═══════════════════════════════════════════════════════════════
-import { initDb, MODE, onAuthChanged, signIn, signOutUser, listenSettings, saveSettings, reconnect, onLoading, whenLoaded } from './db.js';
+import { initDb, MODE, onAuthChanged, signIn, signOutUser, listenSettings, saveSettings, reconnect, onLoading, whenLoaded, skipCacheOnce } from './db.js';
 import { el, setSettingsCache, setUser, toast, escapeHtml, isStaff, staffCan, getSettings, currentUser, confirmDialog } from './ui.js';
 import { STAFF_PERM_ITEMS } from './config-shop.js';
 import { icons, brandLogo } from './icons.js';
@@ -173,6 +173,7 @@ function showApp(user) {
   const loadFailed = (err) => {
     if (!firstNavPending) return;
     if (err) console.error(err);
+    else skipCacheOnce();
     contentEl.innerHTML = '<div class="muted" style="padding:30px;text-align:center">'
       + '<p>โหลดข้อมูลร้านไม่สำเร็จ · เช็กอินเทอร์เน็ตแล้วลองใหม่</p>'
       + `<p style="font-size:12px">${err ? escapeHtml(err.code || err.message || String(err)) : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ใน 15 วินาที'}</p>`
@@ -375,7 +376,7 @@ function openNavSheet() {
   ]);
   outBtn.onclick = async () => {
     close();
-    if (await confirmDialog('ออกจากระบบใช่ไหม?', { okText: 'ออกจากระบบ' })) signOutUser();
+    logout();
   };
 
   close = openSheet([
@@ -440,9 +441,10 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
 });
 
 // ถามยืนยันก่อน — บนมือถือปุ่มนี้อยู่ติดแถบเมนู กดโดนตอนรับลูกค้าหน้าเคาน์เตอร์ได้ง่าย
-document.getElementById('logout-btn').addEventListener('click', async () => {
-  if (await confirmDialog('ออกจากระบบใช่ไหม?', { okText: 'ออกจากระบบ' })) signOutUser();
-});
+async function logout() {
+  if (await confirmDialog('ออกจากระบบใช่ไหม?', { okText: 'ออกจากระบบ' })) signOutUser().catch(e => toast(e.message, 5000));
+}
+document.getElementById('logout-btn').addEventListener('click', logout);
 
 function mapAuthError(err) {
   const c = err.code || '';

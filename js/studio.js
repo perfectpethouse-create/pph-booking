@@ -470,6 +470,6 @@ export function renderStudio(container) {
       posts = rows; postsErr = ''; if (!mine.isConnected) { off?.(); return; }
       drawDlg(); purge();
       if (tab === 'cal') render(); else { const b = $('[data-act=tab][data-v=cal]'), n = posts.filter((p) => p.status !== 'done').length; if (b) b.textContent = `ปฏิทินโพสต์${n ? ` (${n})` : ''}`; }
-    }, { orderBy: null, where: [['date', '>=', addDay(-SHOW_DAYS)]], onError: (e) => { console.error(e); postsErr = 'เปิดปฏิทินไม่ได้ เช็กอินเทอร์เน็ตแล้วเปิดหน้านี้ใหม่'; if (mine.isConnected && tab === 'cal') render(); } });
+    }, { orderBy: null, synced: true, where: [['date', '>=', addDay(-SHOW_DAYS)]], onError: (e) => { console.error(e); postsErr = 'เปิดปฏิทินไม่ได้ เช็กอินเทอร์เน็ตแล้วเปิดหน้านี้ใหม่'; if (mine.isConnected && tab === 'cal') render(); } });
   });
 }

@@ -24,8 +24,40 @@ async function initFirestore() {
   ]);
   const app = initializeApp(firebaseConfig);
   const auth = authMod.getAuth(app);
-  const store = fsMod.getFirestore(app);
+  // จำข้อมูลไว้ในเครื่อง: หลุดแล้วต่อใหม่ภายใน 30 นาที นับโควตาอ่านเฉพาะที่เปลี่ยน (ไม่จำ = นับใหม่ทั้งหมดทุกครั้งที่สายหลุด)
+  // จำได้ทีละแท็บ แท็บที่ 2 ทำงานแบบไม่จำ · ห้ามใช้ persistentMultipleTabManager: แท็บที่ 2 ได้ fromCache=true ตลอด เปิดไม่ขึ้น (ทดสอบแล้ว)
+  const skip = sessionStorage.getItem(SKIP_CACHE);
+  sessionStorage.removeItem(SKIP_CACHE);
+  const store = fsMod.initializeFirestore(app, { localCache: !skip && await holdCacheLock()
+    ? fsMod.persistentLocalCache() : fsMod.memoryLocalCache() });
   fb = { app, auth, store, authMod, fsMod };
+}
+
+// ถือล็อกไว้จนปิดแท็บ — กันแท็บใหม่แย่งที่เก็บจากแท็บที่เบราว์เซอร์พักไว้เบื้องหลัง (แท็บเดิมจะบันทึกไม่ได้)
+function holdCacheLock() {
+  return new Promise(res => {
+    if (!navigator.locks) return res(false);
+    navigator.locks.request('pph-cache', { ifAvailable: true }, (lock) => { res(!!lock); return lock && new Promise(() => {}); })
+      .catch(() => res(false));
+  });
+}
+
+// เปิดแอปครั้งถัดไปโดยไม่ใช้ข้อมูลในเครื่อง 1 ครั้ง — เผื่อที่เก็บในเครื่องเสีย (Safari) จะได้ไม่ค้างซ้ำ
+const SKIP_CACHE = 'pph_skip_cache';
+export function skipCacheOnce() { sessionStorage.setItem(SKIP_CACHE, '1'); }
+
+// Firestore ตัวเล็กที่ไม่มีแคช — ใช้กับรูป (มีบัตรประชาชน) และไฟล์สำรอง ไม่ให้ค้างอยู่ในเครื่อง
+function lite() {
+  return fb.lite ??= import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js')
+    .then(m => ({ ...m, store: m.getFirestore(fb.app) }))
+    .catch(e => { fb.lite = null; throw e; });
+}
+
+// ออกจากระบบแล้ว → ลบข้อมูลลูกค้าที่จำไว้ในเครื่อง · เปิดอยู่หลายแท็บ/ลบไม่ทัน = ลบอีกทีตอนเปิดหน้าล็อกอิน
+async function wipeCache() {
+  const { terminate, clearIndexedDbPersistence } = fb.fsMod;
+  if (fb.used) await terminate(fb.store);
+  await Promise.race([clearIndexedDbPersistence(fb.store), new Promise(r => setTimeout(r, 3000))]).catch(console.warn);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -123,8 +155,12 @@ export function whenLoaded() {
 // ─── Auth ───
 export function onAuthChanged(cb) {
   if (MODE === 'firestore') {
-    return fb.authMod.onAuthStateChanged(fb.auth, (u) =>
-      cb(u ? { uid: u.uid, email: u.email } : null));
+    return fb.authMod.onAuthStateChanged(fb.auth, async (u) => {
+      if (u) { fb.used = true; return cb({ uid: u.uid, email: u.email }); }
+      await wipeCache();
+      if (fb.used) location.reload(); // ฐานข้อมูลถูกปิดไปแล้ว ต้องเริ่มใหม่
+      else cb(null);
+    });
   }
   // mock: อ่านจาก localStorage แล้วแจ้งครั้งแรก
   const raw = localStorage.getItem(LS.user);
@@ -146,7 +182,12 @@ export async function signIn(email, password) {
 }
 
 export async function signOutUser() {
-  if (MODE === 'firestore') return fb.authMod.signOut(fb.auth);
+  if (MODE === 'firestore') {
+    // ออกจากระบบ = ล้างเครื่อง · ของที่ยังส่งไม่ถึงเซิร์ฟเวอร์จะหาย จึงต้องส่งให้หมดก่อน
+    const sent = await Promise.race([fb.fsMod.waitForPendingWrites(fb.store).then(() => true), new Promise(r => setTimeout(r, 5000))]);
+    if (!sent) throw new Error('ยังออกจากระบบไม่ได้ · มีข้อมูลที่ยังส่งขึ้นระบบไม่เสร็จ ต่อเน็ตแล้วลองใหม่');
+    return fb.authMod.signOut(fb.auth);
+  }
   localStorage.removeItem(LS.user);
   location.reload();
 }
@@ -199,8 +240,8 @@ export async function getAll(col) {
 // อ่านเอกสารเดียว (ไม่มี = null)
 export async function getOne(col, id) {
   if (MODE === 'firestore') {
-    const { doc, getDoc } = fb.fsMod;
-    const snap = await getDoc(doc(fb.store, col, id));
+    const { doc, getDoc, store } = await lite();
+    const snap = await getDoc(doc(store, col, id));
     return snap.exists() ? { id: snap.id, ...snap.data() } : null;
   }
   return mockRead(col).find(x => x.id === id) || null;
@@ -211,6 +252,11 @@ export async function save(col, obj) {
   const now = new Date().toISOString();
   if (MODE === 'firestore') {
     const { collection, doc, setDoc, addDoc } = fb.fsMod;
+    if (col === 'checkinPhotos') {
+      const { id, ...rest } = obj, l = await lite();
+      await l.setDoc(l.doc(l.store, col, id), { ...rest, updatedAt: now }, { merge: true });
+      return id;
+    }
     if (obj.id) {
       const { id, ...rest } = obj;
       await setDoc(doc(fb.store, col, id), { ...rest, updatedAt: now }, { merge: true });
@@ -315,9 +361,9 @@ export async function saveSettings(obj) {
 export function listenSettings(cb, onError) {
   if (MODE === 'firestore') {
     const { doc, onSnapshot } = fb.fsMod;
-    return onSnapshot(doc(fb.store, 'settings', 'app'), (snap) => {
-      // ต่อเน็ตไม่ติด: snapshot แคชว่าง ≠ "ไม่มีเอกสาร" · ถ้าใช้ค่าเริ่มต้น พี่เลี้ยงจะกลายเป็นเจ้าของ → รอของจริง
-      if (snap.metadata.fromCache && !snap.exists()) return;
+    return onSnapshot(doc(fb.store, 'settings', 'app'), { includeMetadataChanges: true }, (snap) => {
+      // ใช้ค่าจากเซิร์ฟเวอร์เท่านั้น — แคชว่าง/เก่า อาจทำให้พี่เลี้ยงกลายเป็นเจ้าของ หรือหน้าตั้งค่าบันทึกราคาเก่าทับ
+      if (snap.metadata.fromCache) return;
       cb({ ...defaultSettings(), ...(snap.exists() ? snap.data() : {}) });
     }, onError);
   }
@@ -387,11 +433,11 @@ export async function savePublicStats(memberCount) {
 const MILEAGE_COLS = ['mileageConfig', 'mileageVehicles', 'mileageTrips', 'fuelReceipts', 'mileagePhotos', 'fuelClaims'];
 const CONTENT_COLS = ['contentPosts', 'contentPhotos']; // สตูดิโอคอนเทนต์
 
-// อ่านจากเซิร์ฟเวอร์เท่านั้น — getDocs ตอนออฟไลน์คืนข้อมูลว่าง/ไม่ครบจากแคชโดยไม่แจ้งอะไร จะได้ไฟล์สำรองเปล่า
+// อ่านจากเซิร์ฟเวอร์เท่านั้น — getDocs ตัวเต็มตอนออฟไลน์คืนข้อมูลว่าง/ไม่ครบจากแคชโดยไม่แจ้งอะไร จะได้ไฟล์สำรองเปล่า
 async function readAll(col) {
   if (MODE !== 'firestore') return mockRead(col);
-  const { collection, getDocsFromServer } = fb.fsMod;
-  const snap = await getDocsFromServer(collection(fb.store, col));
+  const { collection, getDocs, store } = await lite();
+  const snap = await getDocs(collection(store, col));
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
 

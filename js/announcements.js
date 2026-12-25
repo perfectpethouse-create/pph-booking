@@ -455,7 +455,7 @@ function markSeen(key) {
 export function initNewsPopup() {
   if (_popupInited) return;
   _popupInited = true;
-  listen('announcements', list => { _popupList = list; maybeShowNextPopup(); });
+  listen('announcements', list => { _popupList = list; maybeShowNextPopup(); }, { synced: true });
 }
 
 // หยิบข่าวถัดไปที่ยังไม่เห็นมาเด้ง (ถ้าไม่มีป๊อปอัปเปิดค้างอยู่)

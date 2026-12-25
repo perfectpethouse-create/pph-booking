@@ -642,7 +642,7 @@ export function startIdPhotoCleanup() {
         await save('checkinForms', { id: f.id, photoKeys: f.photoKeys.filter(k => k !== 'idPhoto'), idPhotoPurgedAt: Date.now() });
       } catch (e) { console.warn('ลบรูปบัตรไม่สำเร็จ', e); }
     }
-  }, { orderBy: null });
+  }, { orderBy: null, synced: true });
 }
 
 // พิมพ์ใบยืนยันเข้าพัก (ให้ลูกค้าเซ็นรับทราบ) — ใช้ทั้งในหน้ารายละเอียดและปุ่มลัดหน้างานวันนี้
