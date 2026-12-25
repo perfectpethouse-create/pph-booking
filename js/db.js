@@ -95,6 +95,31 @@ export async function resumeNetwork() {
   if (MODE === 'firestore' && fb) await fb.fsMod.enableNetwork(fb.store);
 }
 
+// ต่อสายใหม่ทันที — เน็ตมือถือหลุดแล้วกลับมา Firestore อาจรอเกือบนาทีกว่าจะลองเอง
+export async function reconnect() {
+  await pauseNetwork();
+  await resumeNetwork();
+}
+
+// ─── นับชุดข้อมูลที่ยังโหลดรอบแรกไม่เสร็จ ───
+// ⚠️ Firestore ส่งข้อมูลให้แอปเมื่อ "ทุกชุดที่ขอค้างไว้" มาครบพร้อมกัน — ขอชุดใหญ่พ่วงไป ชุดเล็กต้องรอด้วย
+//    (เคยทำให้เปิดแอปแล้วค้าง "กำลังโหลด…": ตั้งค่า 1 KB ต้องรอการจอง/ลูกค้า/ใบเช็คอินราว 800 KB)
+//    งานเบื้องหลังและข้อมูลหนักจึงต้องเริ่มผ่าน whenLoaded() ไม่ใช่ขอพร้อมข้อมูลของหน้าจอ
+let _loading = 0;
+const _loadSubs = new Set();
+function trackLoad() {
+  _loading++; _loadSubs.forEach(f => f(_loading));
+  let open = true;
+  return () => { if (!open) return; open = false; _loading--; _loadSubs.forEach(f => f(_loading)); };
+}
+export function onLoading(cb) { _loadSubs.add(cb); cb(_loading); return () => _loadSubs.delete(cb); }
+// เสร็จเมื่อข้อมูลของหน้าจอมาครบ · รอ 1 จังหวะก่อนเช็ก เผื่อหน้าที่เพิ่งเปิดกำลังขอข้อมูล
+export function whenLoaded() {
+  return new Promise(res => setTimeout(() => {
+    const off = onLoading(n => { if (!n) { setTimeout(() => off()); res(); } });
+  }));
+}
+
 // ─── Auth ───
 export function onAuthChanged(cb) {
   if (MODE === 'firestore') {
@@ -133,6 +158,7 @@ export async function signOutUser() {
 //   (จำเป็นสำหรับ checkinForms ที่เขียนจากเว็บภายนอกผ่าน REST ซึ่งไม่มี createdAt)
 // opts.where: [[ฟิลด์, '==', ค่า], …] — พี่เลี้ยงต้องกรองเฉพาะของตัวเอง ไม่งั้นกฎปฏิเสธทั้งชุด
 // opts.onError: แจ้งเมื่ออ่านไม่ได้ (เช่น ยังไม่ Publish กฎ) แทนที่จะเงียบ
+// opts.synced: รอข้อมูลจากเซิร์ฟเวอร์เท่านั้น (งานที่เอาไปคำนวณแล้วเขียนกลับ ห้ามใช้ข้อมูลไม่ครบจากแคช)
 export function listen(col, cb, opts = {}) {
   if (MODE === 'firestore') {
     const { collection, onSnapshot, query, orderBy, where } = fb.fsMod;
@@ -140,9 +166,17 @@ export function listen(col, cb, opts = {}) {
     const q = query(collection(fb.store, col),
       ...(opts.where || []).map(w => where(...w)),
       ...(orderField ? [orderBy(orderField, 'desc')] : []));
-    return onSnapshot(q, (snap) => {
+    const loaded = trackLoad();
+    let synced = false, shown = false;
+    const off = onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+      if (!snap.metadata.fromCache) { synced = true; loaded(); }
+      // ต่อเน็ตไม่ติด: แคชว่าง ≠ "ไม่มีข้อมูล" · ถ้าส่งต่อ หน้าจอจะขึ้นว่าไม่มีคิว ทั้งที่ยังโหลดไม่ได้
+      if (!synced && (snap.empty || opts.synced)) return;
+      if (shown && !snap.docChanges().length) return; // เปลี่ยนแค่สถานะการซิงก์
+      shown = true;
       cb(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-    }, opts.onError);
+    }, (err) => { loaded(); (opts.onError || console.error)(err); });
+    return () => { loaded(); off(); };
   }
   const fn = opts.where
     ? (arr) => cb(arr.filter(x => opts.where.every(([f, op, v]) => (op === '>=' ? x[f] >= v : x[f] === v))))

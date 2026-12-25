@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════
 // app.js — จุดเริ่มต้น: boot DB, ล็อกอิน, และ router สลับหน้า
 // ═══════════════════════════════════════════════════════════════
-import { initDb, MODE, onAuthChanged, signIn, signOutUser, listenSettings, saveSettings } from './db.js';
+import { initDb, MODE, onAuthChanged, signIn, signOutUser, listenSettings, saveSettings, reconnect, onLoading, whenLoaded } from './db.js';
 import { el, setSettingsCache, setUser, toast, escapeHtml, isStaff, staffCan, getSettings, currentUser, confirmDialog } from './ui.js';
 import { STAFF_PERM_ITEMS } from './config-shop.js';
 import { icons, brandLogo } from './icons.js';
@@ -95,6 +95,44 @@ document.getElementById('theme-slot').appendChild(themePicker(true));
 
 let settingsUnsub = null;
 
+// งานเบื้องหลัง — เริ่มหลังข้อมูลของหน้าแรกมาครบ ห้ามเริ่มก่อน settings (จะถ่วงให้แอปเปิดไม่ขึ้น ดู trackLoad ใน db.js)
+function startBackgroundJobs() {
+  whenLoaded().then(() => {
+    startAvailabilityPublisher();  // ส่งห้องว่าง (ไม่มีข้อมูลลูกค้า) ให้หน้าจองออนไลน์ perfectbkk.com/booking.html
+    startMemberCountPublisher();   // ส่งยอดสมาชิก (ตัวเลขรวม ไม่มีข้อมูลลูกค้า) ให้กล่องตัวเลขบนหน้าเว็บ
+    startIdPhotoCleanup();         // ลบรูปบัตรประชาชนที่เช็คเอาท์เกิน 90 วัน (PDPA)
+    initNewsPopup();               // เด้งข่าวปักหมุด (ถ้ามี) หลังหน้าแรกพร้อม — กันเด้งทับจอโหลด
+    import('./auto-backup.js').then(m => m.startAutoBackup()).catch(console.error); // ต้องรู้สิทธิ์จาก settings ก่อน
+  });
+}
+
+// ป้ายลอยบอกว่าข้อมูลของหน้านี้ยังมาไม่ครบ — กันเข้าใจว่า "ไม่มีคิว" หรือแอปค้าง
+function watchLoading() {
+  const pill = el('div', { class: 'load-pill hidden', role: 'status' });
+  document.body.appendChild(pill);
+  let soon = null, slow = null;
+  onLoading(n => {
+    if (n) {
+      soon ??= setTimeout(() => { pill.textContent = 'กำลังโหลดข้อมูล…'; pill.classList.remove('hidden'); }, 700);
+      slow ??= setTimeout(() => {
+        pill.textContent = 'เน็ตช้า · ข้อมูลยังมาไม่ครบ ';
+        pill.appendChild(el('button', { type: 'button', text: 'โหลดใหม่', onclick: () => location.reload() }));
+      }, 12000);
+    } else {
+      clearTimeout(soon); clearTimeout(slow); soon = slow = null;
+      pill.classList.add('hidden');
+    }
+  });
+  // เน็ตกลับมา / สลับกลับมาที่แอปหลังพับไว้ → สายเดิมมักตายแล้ว ต่อใหม่เลยถ้ายังโหลดไม่เสร็จ
+  let hiddenAt = 0;
+  const retry = () => { if (slow || !getSettings()) reconnect().catch(console.error); };
+  window.addEventListener('online', retry);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > 10000) retry();
+  });
+}
+
 async function boot() {
   await initDb();
 
@@ -107,6 +145,7 @@ async function boot() {
     hint.textContent = 'โหมดทดลอง: พิมพ์อีเมล/รหัสอะไรก็เข้าได้ (ยังไม่ได้ตั้ง Firebase)';
   }
 
+  watchLoading();
   onAuthChanged((user) => {
     if (user) showApp(user);
     else showLogin();
@@ -122,12 +161,6 @@ function showLogin() {
 function showApp(user) {
   setUser(user);
   document.getElementById('who-email').textContent = user.email || '';
-  // ส่งห้องว่าง (ไม่มีข้อมูลลูกค้า) ให้หน้าจองออนไลน์ perfectbkk.com/booking.html
-  startAvailabilityPublisher();
-  // ส่งยอดสมาชิก (ตัวเลขรวม ไม่มีข้อมูลลูกค้า) ให้กล่องตัวเลขบนหน้าเว็บ
-  startMemberCountPublisher();
-  // ลบรูปบัตรประชาชนที่เช็คเอาท์เกิน 90 วัน (PDPA)
-  startIdPhotoCleanup();
   loginScreen.classList.add('hidden');
   appEl.classList.remove('hidden');
 
@@ -152,20 +185,27 @@ function showApp(user) {
     if (firstNavPending) {
       firstNavPending = false;
       navigate(location.hash.replace('#', '') || defaultRoute());
-      initNewsPopup(); // เด้งข่าวปักหมุด (ถ้ามี) หลังหน้าแรกพร้อม — กันเด้งทับจอโหลด
-      import('./auto-backup.js').then(m => m.startAutoBackup()).catch(console.error); // ต้องรู้สิทธิ์จาก settings ก่อน
+      startBackgroundJobs();
     }
   }, loadFailed);
+  // settings เล็กมาก (1 KB) ปกติมาใน 1 วินาที · 5 วินาทียังไม่มา = สายค้าง ต่อใหม่ให้เองก่อนแจ้งว่าไม่สำเร็จ
+  if (firstNavPending) setTimeout(() => {
+    if (!firstNavPending) return;
+    const p = contentEl.querySelector('p');
+    if (p) p.textContent = 'เน็ตช้า · กำลังต่อระบบอีกครั้ง…';
+    reconnect().catch(console.error);
+  }, 5000);
   setTimeout(() => loadFailed(), 15000);
 
   if (!firstNavPending) {
     applyRoleUI();
     navigate(location.hash.replace('#', '') || defaultRoute());
-    initNewsPopup();
+    startBackgroundJobs();
   } else {
     // ระหว่างรอ: ซ่อนเมนูทั้งหมดไว้ก่อน กันข้อมูลแวบ
     document.querySelectorAll('.navlink').forEach(b => b.classList.add('hidden'));
     syncNavGroups();
+    applyMobileNav();
     contentEl.innerHTML = '<p class="muted" style="padding:30px;text-align:center">กำลังโหลด…</p>';
   }
 }
@@ -249,6 +289,8 @@ function applyMobileNav() {
   const moreBtn = document.getElementById('nav-more-btn');
   const fabBtn = document.getElementById('nav-fab-btn');
   if (!moreBtn) return;
+  // ยังไม่รู้สิทธิ์ → ปุ่ม + / เพิ่มเติม กดไปก็ยังใช้ไม่ได้ ซ่อนไว้ก่อน
+  if (!getSettings()) { moreBtn.classList.add('hidden'); fabBtn.classList.add('hidden'); return; }
   if (!MOBILE_MQ.matches) {
     links.forEach(b => { b.classList.remove('nav-secondary'); b.style.order = ''; });
     moreBtn.classList.add('hidden');

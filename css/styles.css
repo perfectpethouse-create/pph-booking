@@ -572,6 +572,12 @@ body.modal-open { overflow: hidden; }
   border: 1px solid var(--hairline-soft); border-radius: 980px;
   padding: 4px 12px; color: var(--muted); z-index: 40; font-weight: 500;
 }
+/* ข้อมูลของหน้ายังมาไม่ครบ (watchLoading ใน app.js) — ลอยบนสุด ไม่ดันเนื้อหา */
+.load-pill {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 45; white-space: nowrap;
+  background: var(--ink); color: #fff; font-size: 13px; font-weight: 500; padding: 7px 14px; border-radius: 980px;
+}
+.load-pill button { background: none; border: 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; padding: 6px 4px; margin: -6px -4px -6px 0; cursor: pointer; }
 .toast {
   position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
   background: rgba(29, 29, 31, 0.92);
@@ -1013,6 +1019,7 @@ body.modal-open { overflow: hidden; }
   body.printing-intake .modal-bg,
   body.printing-intake .mode-badge,
   body.printing-intake .toast,
+  body.printing-intake .load-pill,
   /* ปุ่มทางออก/แถบสั่งพิมพ์เป็นของหน้าจอเท่านั้น ห้ามติดไปบนกระดาษ/PDF */
   .intake-close,
   .intake-bar,
@@ -1141,6 +1148,7 @@ body.modal-open { overflow: hidden; }
   #main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
   /* ป้ายโหมดทดลองต้องลอยเหนือแถบเมนู ไม่ใช่ทับปุ่ม */
   .mode-badge { bottom: calc(86px + env(safe-area-inset-bottom)); }
+  .load-pill { top: calc(8px + env(safe-area-inset-top)); }
   /* ⚠️ ห้ามดัน .sticky-summary ขึ้นมาหลบแถบเมนูล่าง —
      modal (z-index 50) ทับแถบเมนู (z-index 40) อยู่แล้วตอนเปิดฟอร์ม
      ถ้าใส่ bottom offset จะทำให้แถบสรุปลอยค้างกลางฟอร์มแล้วบังเนื้อหา

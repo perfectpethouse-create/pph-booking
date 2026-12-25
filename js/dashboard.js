@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════
 // dashboard.js — แดชบอร์ดวันนี้: เช็คอิน/เอาท์วันนี้ + ยอดค้าง/ยังไม่ลงระบบ
 // ═══════════════════════════════════════════════════════════════
-import { listen } from './db.js';
+import { listen, whenLoaded } from './db.js';
 import { el, getSettings } from './ui.js';
 import { computeBooking, formatBaht, todayISO, addDaysISO, nightsBetween, owedOf } from './calc.js';
 import { groomServiceOf, groomServiceLabel, petCountOf, exerciseZoneLabel, capacityOf } from './config-shop.js';
@@ -70,7 +70,10 @@ export function renderDashboard(container) {
   const sideBody = el('div', { class: 'd-col' });
   side.append(newsMount, sideBody);
   container.append(regBanner, reqBanner, depositBanner, statGrid, el('div', { class: 'd-grid' }, [body, side]));
-  _unsub.push(mountNewsCard(newsMount));
+  // ข่าวมีรูป (รวมเกิน 1 MB) → โหลดหลังงานของวันนี้ขึ้นแล้ว ไม่งั้นทั้งหน้าต้องรอรูปข่าว
+  let newsOff = null, left = false;
+  _unsub.push(() => { left = true; newsOff?.(); });
+  whenLoaded().then(() => { if (!left) newsOff = mountNewsCard(newsMount); });
 
   _unsub.push(listen('checkinForms', forms => {
     const n = forms.filter(f => (f.status || 'new') === 'new').length;

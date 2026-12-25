@@ -13,11 +13,11 @@ export function startMemberCountPublisher() {
   if (_started || MODE !== 'firestore') return;
   _started = true;
   let last = null;
-  // orderBy: null — นับครบแม้เอกสารเก่าไม่มี createdAt
+  // ใช้คำขอชุดเดียวกับหน้าลูกค้า (เรียงตาม createdAt ซึ่งลูกค้าทุกคนมี — ตรวจแล้ว 25 ธ.ค. 2569) จะได้ไม่โหลดลูกค้าซ้ำ 2 รอบ
   listen('customers', arr => {
     if (arr.length === last) return;
     savePublicStats(arr.length)
       .then(() => { last = arr.length; })
       .catch(e => console.warn('[stats] ส่งยอดสมาชิกให้หน้าเว็บไม่สำเร็จ', e));
-  }, { orderBy: null });
+  }, { synced: true });
 }

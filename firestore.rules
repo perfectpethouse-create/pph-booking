@@ -49,12 +49,33 @@ service cloud.firestore {
     }
 
     // ── นัดหมายรายรอบ: Grooming / โซนออกกำลังกาย (มีราคา) ──
-    // หลักการเดียวกับ bookings: พี่เลี้ยงจองคิวหน้าเคาน์เตอร์ได้ แต่แก้/ลบใบเดิมไม่ได้
-    // (ต้องประกาศไว้ตรงนี้ อย่าปล่อยให้ตกไปที่กฎรวมท้ายไฟล์ซึ่งเปิด write ให้ทุกคนที่ล็อกอิน)
+    // พี่เลี้ยงจองคิวหน้าเคาน์เตอร์ได้ และกด "มาแล้ว / ไม่มา" + ชั่งน้ำหนักได้
+    // แต่แก้รายละเอียดอื่น (วัน เวลา ลูกค้า) เปลี่ยนสถานะที่บันทึกไปแล้ว หรือลบคิว ได้เฉพาะเจ้าของร้าน
+    // (appointments ต้องอยู่ในรายการยกเว้นของกฎรวมท้ายไฟล์ด้วย ไม่งั้นข้อจำกัดนี้ไม่มีผล)
+    // เทียบอีเมลแบบไม่สนตัวพิมพ์ใหญ่-เล็ก เหมือน isStaff() ในแอป (staffEmails ที่บันทึกไว้เดิมขึ้นต้นด้วยตัวใหญ่
+    // แต่อีเมลที่ล็อกอินเป็นตัวเล็กเสมอ ถ้าใช้ isOwner() ตรงนี้พี่เลี้ยงจะถูกนับเป็นเจ้าของร้าน)
+    function queueOwner() {
+      return signedIn() && !(request.auth.token.email.lower() in staffEmails().join(',').lower().split(','));
+    }
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    // ฟิลด์ต้องตรงกับที่ js/appointments.js บันทึก (setApptStatus / openWeighIn / ปุ่มมาแล้วทั้งหมด)
+    function marksArrival() {
+      return resource.data.get('status', 'จองแล้ว') in ['จองแล้ว', '', null]
+        && (
+          (request.resource.data.status in ['มาแล้ว', 'ไม่มา']
+            && changedKeys().hasOnly(['status', 'statusAt', 'statusBulk', 'updatedAt']))
+          || (request.resource.data.status == 'มาแล้ว' && resource.data.type == 'grooming'
+            && changedKeys().hasOnly(['status', 'statusAt', 'weighedAt', 'pets', 'size', 'price', 'priceBooked', 'updatedAt'])
+            && request.resource.data.price is number && request.resource.data.price >= 0)
+        );
+    }
     match /appointments/{doc} {
       allow read: if signedIn();
       allow create: if signedIn();
-      allow update, delete: if isOwner();
+      allow update: if queueOwner() || (signedIn() && marksArrival());
+      allow delete: if queueOwner();
     }
 
     // ── ห้องว่างสำหรับหน้าจองออนไลน์ perfectbkk.com/booking.html ──
@@ -193,7 +214,7 @@ service cloud.firestore {
     //    collection ที่ต้องจำกัดสิทธิ์จริงต้องอยู่ในรายการยกเว้นนี้ด้วย
     match /{col}/{document=**} {
       allow read, write: if signedIn()
-        && !(col in ['mileageVehicles', 'mileageTrips', 'fuelReceipts', 'mileagePhotos', 'fuelClaims', 'mileageConfig']);
+        && !(col in ['appointments', 'mileageVehicles', 'mileageTrips', 'fuelReceipts', 'mileagePhotos', 'fuelClaims', 'mileageConfig']);
     }
   }
 }

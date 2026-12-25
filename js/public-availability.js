@@ -110,12 +110,12 @@ export function buildAvailability(bookings, s, today = todayISO(), groomUsed = {
 export function startAvailabilityPublisher() {
   if (_started || MODE !== 'firestore') return;
   _started = true;
-  let bookings = null, settings = null, appts = [], reqs = [], lastBody = '', timer = null;
+  let bookings = null, settings = null, appts = null, reqs = null, lastBody = '', timer = null;
 
   const publish = () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      if (!bookings || !settings) return;
+      if (!bookings || !settings || !appts || !reqs) return; // ยังมาไม่ครบ ห้ามส่ง — เว็บจะเห็นคิว/ห้องว่างเกินจริง
       const data = buildAvailability(bookings, settings, todayISO(), buildGroomUsed(appts, reqs));
       const body = JSON.stringify(data);
       if (body === lastBody) return; // ไม่มีอะไรเปลี่ยน → ไม่เขียนซ้ำ
@@ -124,10 +124,10 @@ export function startAvailabilityPublisher() {
     }, 1500);
   };
 
-  listen('bookings', arr => { bookings = arr; publish(); });
+  listen('bookings', arr => { bookings = arr; publish(); }, { synced: true });
   listenSettings(s => { settings = s; publish(); });
-  listen('appointments', arr => { appts = arr; publish(); });
-  listen('bookingRequests', arr => { reqs = arr; publish(); }, { orderBy: null });
+  listen('appointments', arr => { appts = arr; publish(); }, { synced: true });
+  listen('bookingRequests', arr => { reqs = arr; publish(); }, { orderBy: null, synced: true });
 
   // เก็บกวาดการกันห้องที่หมดอายุเกิน 1 วัน (หน้าเว็บไม่นับอยู่แล้ว แค่ไม่ให้รก)
   listen('roomHolds', holds => {
