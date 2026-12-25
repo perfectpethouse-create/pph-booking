@@ -547,6 +547,11 @@ body.modal-open { overflow: hidden; }
 .cc-row-critical .k { color: var(--red); font-weight: 700; }
 .cc-row-critical .v { color: #B30000; font-weight: 600; }
 
+/* แถว label:value ในหน้าต่างรับลูกค้า (ต้องอยู่ก่อน .lineitem เพื่อให้แถวข้อมูลน้องใช้แบบเดิม) */
+.booking-cockpit .cc-row { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; font-size: 14px; }
+.booking-cockpit .cc-row .k { color: var(--muted); flex-shrink: 0; }
+.booking-cockpit .cc-row .v { text-align: right; font-weight: 500; }
+
 /* แถว label:value ในใบลงทะเบียน (นอกการ์ดลูกค้า ต้องกำหนด layout เอง) */
 .lineitem .cc-row {
   display: flex; justify-content: space-between; gap: 14px;

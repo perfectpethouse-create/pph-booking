@@ -4,18 +4,18 @@
 // ตอนลูกค้ายืนอยู่หน้าเคาน์เตอร์ จะได้ไม่ต้องเปิดหลายหน้า
 //
 // เนื้อในเรียงตาม "สิ่งที่ต้องเห็นตอนน้องเดินเข้าประตู":
-//   หัว(ชื่อ/เบอร์/สถานะ) → เงินต้องเก็บ → การเข้าพัก → ข้อมูลน้อง → บริการเสริม → ลิงก์ → ปุ่มท้าย
+//   หัว(ชื่อ/เบอร์/สถานะ) → เงินต้องเก็บ → การเข้าพัก → ใบลงทะเบียน → ข้อมูลน้อง → บริการเสริม → ลิงก์ → ปุ่มท้าย
 // ═══════════════════════════════════════════════════════════════
 import { listen } from './db.js';
-import { el, openModal, getSettings } from './ui.js';
+import { el, openModal, getSettings, toast } from './ui.js';
 import { computeBooking, computeAddOn, addOnPriceText, formatBaht, formatDateTH, nightsBetween, owedOf } from './calc.js';
 import { PET_TYPES } from './config-shop.js';
 import { matchCustomer, vaccineStatus, isLoyal, openCustomerForm } from './customers.js';
 import { openBookingForm } from './bookings.js';
 import { buildCustomerCard, shareCard } from './summary-card.js';
 import { runCheckin, runCollectBalance, runCheckout } from './booking-actions.js';
-import { importToCustomer } from './registrations.js';
-import { resolvePetInfo } from './pet-info.js';
+import { importToCustomer, openGuestCheckin, printRegistration } from './registrations.js';
+import { resolvePetInfo, regStateOf } from './pet-info.js';
 import { icons } from './icons.js';
 
 function petLabel(id) { return (PET_TYPES.find(p => p.id === id) || {}).label || id || ''; }
@@ -39,11 +39,12 @@ function kv(k, v) {
   ]);
 }
 // กล่องกลุ่ม 1 บล็อก (หัวข้อ + ไอคอน)
-function block(title, ico, children) {
+function block(title, ico, children, pill) {
   return el('div', { class: 'card section-card', style: 'margin:12px 0' }, [
     el('h2', { class: 'sec-title' }, [
       el('span', { class: 'sec-ico', html: ico || '' }),
       el('span', { text: title }),
+      pill,
     ]),
     ...children.filter(Boolean),
   ]);
@@ -56,6 +57,7 @@ export function openBookingCockpit(booking) {
   let customers = [];                  // เพื่อจับคู่ข้อมูลน้อง
   let allBookings = [];                // เพื่อดูว่าเป็นลูกค้าประจำไหม
   let checkinForms = [];               // ใบเช็คอินจากเว็บ (เผื่อยังไม่นำเข้าเป็นโปรไฟล์)
+  let formsLoaded = false;             // ยังโหลดไม่เสร็จ = ยังไม่รู้ว่าลงทะเบียนหรือยัง ห้ามขึ้น "ยังไม่ลงทะเบียน"
 
   const unsubs = [
     // ฟังใบจอง เพื่อให้การ์ดอัปเดตสดหลังกดเช็คอิน/รับเงินจากในการ์ดเอง
@@ -68,7 +70,7 @@ export function openBookingCockpit(booking) {
     // ฟังลูกค้า เพื่อให้ข้อมูลน้องอัปเดตสดหลังกดสร้าง/แก้โปรไฟล์
     listen('customers', arr => { customers = arr; render(); }),
     // ฟังใบเช็คอิน เพื่อดึงข้อมูลน้องจากใบที่ "ยังไม่นำเข้า" มาโชว์ + ปุ่มนำเข้า
-    listen('checkinForms', arr => { checkinForms = arr; render(); }, { orderBy: null }),
+    listen('checkinForms', arr => { checkinForms = arr; formsLoaded = true; render(); }, { orderBy: null }),
   ];
 
   const m = openModal(body, { onClose: () => unsubs.forEach(u => u()) });
@@ -82,6 +84,7 @@ export function openBookingCockpit(booking) {
       header(b, c),
       moneyBlock(b),
       stayBlock(b),
+      regBlock(b),
       petBlock(b),
       addonBlock(b),
       linksRow(b, c),
@@ -143,6 +146,31 @@ export function openBookingCockpit(booking) {
       kv('จำนวนคืน', `${nights} คืน`),
       kv('ห้อง', roomsDesc(b) || '-'),
     ]);
+  }
+
+  // ── ใบลงทะเบียนเข้าพัก: ดู/พิมพ์ใบของรอบนี้ · ยังไม่มี → ใบครั้งก่อน + ส่งลิงก์ ──
+  function regBlock(b) {
+    if (!formsLoaded) return null;
+    const { state, form, prev } = regStateOf(b, customers, checkinForms);
+    const open = () => openGuestCheckin(b, { forms: checkinForms, bookings: allBookings, customers, known: state === 'previous' });
+    const pill = (cls, text) => el('span', { class: 'pill ' + cls, style: 'margin-left:auto', text });
+    if (state !== 'this') {
+      return block('ใบลงทะเบียนเข้าพัก', icons.inbox, [
+        el('button', { class: 'btn primary block', text: prev ? 'ดูใบครั้งก่อน / ส่งลิงก์ใหม่' : 'ส่งลิงก์ให้ลูกค้ากรอก', onclick: open }),
+      ], state === 'previous' ? pill('green', 'มีข้อมูลจากครั้งก่อน') : pill('yellow', 'ยังไม่ลงทะเบียน'));
+    }
+    const printBtn = el('button', { class: 'btn', html: icons.print + ' พิมพ์เอกสาร' });
+    printBtn.onclick = async () => {
+      printBtn.disabled = true; // รอโหลดรูป/ลายเซ็น กันกดซ้ำแล้วเปิดซ้อน
+      try { await printRegistration(form); }
+      catch (e) { console.error(e); toast('โหลดใบลงทะเบียนไม่สำเร็จ · เช็กอินเทอร์เน็ตแล้วลองใหม่'); }
+      finally { printBtn.disabled = false; }
+    };
+    return block('ใบลงทะเบียนเข้าพัก', icons.inbox, [
+      el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px' }, [
+        el('button', { class: 'btn primary', text: 'ดูข้อมูล', onclick: open }), printBtn,
+      ]),
+    ], pill('green', 'ลงทะเบียนแล้ว'));
   }
 
   // แถวข้อมูลน้อง 1 ตัว — ใช้ทั้งจากโปรไฟล์ลูกค้าและจากใบเช็คอิน (รูปแบบ pets เดียวกัน)
