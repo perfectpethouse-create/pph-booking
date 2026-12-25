@@ -78,10 +78,30 @@ const addMin = (t, m) => { const x = +t.slice(0, 2) * 60 + +t.slice(3) + m; retu
 // ── สถานะคิว: คิววันนี้/ที่ผ่านมาที่ยัง "จองแล้ว" มีปุ่ม มาแล้ว / ไม่มา ──
 // สถานะอื่นแสดงเป็นป้าย (กดผิด แก้ได้ที่หน้าแก้คิว) · คิวไม่มาไม่ถูกนับเป็นยอดขาย (apptCounts)
 const isPendingStatus = (a, today = todayISO()) => (a.status || 'จองแล้ว') === 'จองแล้ว' && !!a.date && a.date <= today;
-async function setApptStatus(a, status) {
-  await save('appointments', { id: a.id, status, statusAt: Date.now() });
-  toast(status === 'ไม่มา' ? `บันทึก "ไม่มา" · ${a.petName || a.customerName || ''}` : `บันทึก "มาแล้ว" · ${a.petName || a.customerName || ''}`);
+// ── บันทึกโดยไม่ให้จอค้าง ──
+// Firestore ตอบกลับเมื่อเซิร์ฟเวอร์ยืนยันเท่านั้น เน็ตสะดุด = รอไม่มีกำหนด (เคยทำให้กด "มาแล้ว" แล้วค้าง)
+// จึงรอไม่เกิน SAVE_WAIT_MS · เกินนั้นการเขียนยังอยู่ในคิวของแอป ส่งเองเมื่อเน็ตกลับมา (หายถ้าปิดแอปก่อน)
+const SAVE_WAIT_MS = 6000;
+const SLOW = Symbol('slow');
+const within = (p, ms) => Promise.race([p, new Promise(res => setTimeout(() => res(SLOW), ms))]);
+function saveFailed(err) {
+  console.error(err);
+  toast(err?.code === 'permission-denied'
+    ? 'บันทึกไม่ได้ · บัญชีนี้ไม่มีสิทธิ์แก้คิว กรุณาแจ้งเจ้าของร้าน'
+    : `บันทึกไม่สำเร็จ · ลองใหม่อีกครั้ง (${err?.code || err?.message || 'ไม่ทราบสาเหตุ'})`, 5000);
 }
+// คืน true = จบแล้ว (บันทึกแล้ว หรือกำลังส่งอยู่เบื้องหลัง) · false = ไม่สำเร็จ ให้กดใหม่ได้
+async function saveNoHang(promise, doneText) {
+  try {
+    if (await within(promise, SAVE_WAIT_MS) !== SLOW) { if (doneText) toast(doneText); return true; }
+  } catch (err) { saveFailed(err); return false; }
+  toast('เน็ตช้า · กำลังส่งขึ้นระบบอยู่ อย่าเพิ่งปิดแอป', 5000);
+  promise.then(() => toast('ส่งขึ้นระบบแล้ว'), saveFailed);
+  return true;
+}
+const setApptStatus = (a, status) => saveNoHang(
+  save('appointments', { id: a.id, status, statusAt: Date.now() }),
+  `บันทึก "${status}" · ${a.petName || a.customerName || ''}`);
 export function apptStatusControl(a) {
   if (isPendingStatus(a)) {
     const mk = (label, status, cls) => {
@@ -90,7 +110,8 @@ export function apptStatusControl(a) {
         e.stopPropagation();
         // Grooming มาแล้ว → ชั่งน้ำหนักก่อน ให้ได้ไซส์/ราคาจริง (ลูกค้ามักกะน้ำหนักตอนจอง)
         if (status === 'มาแล้ว' && a.type === 'grooming') return openWeighIn(a);
-        b.disabled = true; await setApptStatus(a, status);
+        b.disabled = true;
+        if (!await setApptStatus(a, status)) b.disabled = false;
       };
       return b;
     };
@@ -172,14 +193,13 @@ async function saveProfileWeights(a, pets) {
   if (changed) await save('customers', { id: c.id, pets: list });
   return changed;
 }
-async function openWeighIn(a) {
+// เปิดหน้าต่างทันทีที่กด แล้วค่อยเติมน้ำหนักครั้งก่อนให้ทีหลัง — ห้ามรอโหลดก่อนเปิด (เน็ตช้า = กดแล้วเงียบ กดซ้ำ = ซ้อนหลายชั้น)
+function openWeighIn(a) {
   const s = getSettings();
-  const [custs, appts] = await Promise.all([getAll('customers'), getAll('appointments')]); // เปิดจากหน้าพนักงานได้ _appts อาจว่าง
-  const cust = findCustomer(custs, a);
   const pets = petsOf(a).map(p => ({ ...p }));
   const booked = Number(a.priceBooked ?? a.price) || 0;
   const inputs = pets.map(p => {
-    const pre = kgOf(p.weightKg) ?? latestWeightOf(cust, appts, a, p.petName);
+    const pre = kgOf(p.weightKg);
     return el('input', { type: 'text', inputmode: 'decimal', value: pre != null ? String(pre) : '', placeholder: 'เช่น 6.2', 'aria-label': `น้ำหนัก ${p.petName || 'น้อง'} (กก.)` });
   });
   const lines = pets.map(() => el('div', { class: 'wi-res' }));
@@ -188,7 +208,7 @@ async function openWeighIn(a) {
     const next = pets.map((p, i) => {
       const w = kgOf(inputs[i].value);
       const size = w ? groomSizeFromWeight(p.petType || 'dog', w) || p.size : p.size;
-      return { ...p, size, weightKg: w || p.weightKg || null };
+      return { ...p, size: size || '', weightKg: w || p.weightKg || null }; // || '' = Firestore ไม่รับ undefined (คิวที่ยังไม่ได้เลือกไซส์)
     });
     next.forEach((p, i) => {
       const w = kgOf(inputs[i].value);
@@ -209,9 +229,11 @@ async function openWeighIn(a) {
     );
     return { next, price };
   };
-  inputs.forEach(i => { i.oninput = calc; });
+  const touched = new Set(); // ช่องที่พนักงานพิมพ์แล้ว ห้ามเติมทับ
+  inputs.forEach(i => { i.oninput = () => { touched.add(i); calc(); }; });
   const saveBtn = el('button', { type: 'button', class: 'btn primary', text: 'บันทึก · มาแล้ว' });
   const skipBtn = el('button', { type: 'button', class: 'btn ghost', text: 'มาแล้ว · ไม่ได้ชั่ง' });
+  const hint = el('p', { class: 'd-date', role: 'status', text: 'กำลังหาน้ำหนักครั้งก่อน… พิมพ์น้ำหนักได้เลย ไม่ต้องรอ' });
   const body = el('div', { class: 'wi' }, [
     el('h2', { text: 'ชั่งน้ำหนักน้อง' }),
     el('p', { class: 'd-date', text: `${a.customerName || ''} · ${formatDateTH(a.date)} ${a.time || ''} · ราคาคิดตามไซส์จากน้ำหนักจริง` }),
@@ -223,24 +245,39 @@ async function openWeighIn(a) {
       el('label', { class: 'wi-in' }, [inputs[i], el('span', { text: 'กก.' })]),
       lines[i],
     ])),
+    hint,
     total,
     el('div', { class: 'wi-acts' }, [skipBtn, saveBtn]),
   ]);
   calc();
   const m = openModal(body);
   setTimeout(() => inputs[0]?.focus(), 50);
-  skipBtn.onclick = async () => { skipBtn.disabled = true; await setApptStatus(a, 'มาแล้ว'); m.close(); };
+  const lock = on => { skipBtn.disabled = saveBtn.disabled = on; };
+  if (inputs.every(i => i.value)) hint.remove();
+  else Promise.all([getAll('customers'), getAll('appointments')]).then(([custs, appts]) => {
+    const cust = findCustomer(custs, a);
+    pets.forEach((p, i) => {
+      if (inputs[i].value || touched.has(inputs[i])) return;
+      const pre = latestWeightOf(cust, appts, a, p.petName);
+      if (pre != null) inputs[i].value = String(pre);
+    });
+    hint.remove(); calc();
+  }).catch(err => { console.error(err); hint.textContent = 'โหลดน้ำหนักครั้งก่อนไม่ได้ · พิมพ์น้ำหนักเองได้เลย'; });
+  skipBtn.onclick = async () => {
+    lock(true);
+    if (await setApptStatus(a, 'มาแล้ว')) m.close(); else lock(false);
+  };
   saveBtn.onclick = async () => {
     if (!inputs.some(i => kgOf(i.value))) return toast('กรอกน้ำหนักอย่างน้อย 1 ตัว หรือกด "ไม่ได้ชั่ง"');
-    saveBtn.disabled = true;
+    lock(true);
     const { next, price } = calc();
     const rec = { id: a.id, pets: next, price, status: 'มาแล้ว', statusAt: Date.now(), weighedAt: Date.now(), priceBooked: booked };
     if (next.length === 1) rec.size = next[0].size; // ใบตัวเดียวอ่านไซส์จากฟิลด์บนสุดด้วย
-    await save('appointments', rec);
-    let saved = false;
-    try { saved = await saveProfileWeights(a, next); } catch { /* บันทึกโปรไฟล์ไม่สำเร็จ ไม่กระทบคิว */ }
-    toast(`บันทึกแล้ว · ${formatBaht(price)}${saved ? ' · จำน้ำหนักในโปรไฟล์แล้ว' : ''}`);
+    if (!await saveNoHang(save('appointments', rec), `บันทึกแล้ว · ${formatBaht(price)}`)) return lock(false);
     m.close();
+    // จำน้ำหนักลงโปรไฟล์อยู่เบื้องหลัง — ไม่สำเร็จก็ไม่กระทบคิว (น้ำหนักอยู่ในคิวแล้ว)
+    saveProfileWeights(a, next)
+      .then(ok => ok && toast(`บันทึกแล้ว · ${formatBaht(price)} · จำน้ำหนักในโปรไฟล์แล้ว`)).catch(console.error);
   };
 }
 
@@ -266,8 +303,8 @@ function pendingStatusCard(type) {
   if (bulk) bulk.onclick = async () => {
     if (!await confirmDialog(`ทำเครื่องหมาย "มาแล้ว" ให้ ${old.length} คิวที่ผ่านมาเกิน 7 วัน?\nคิวไหนลูกค้าไม่มา ให้กด "ไม่มา" ทีละคิวก่อน`, { okText: 'ยืนยัน' })) return;
     bulk.disabled = true;
-    for (const a of old) await save('appointments', { id: a.id, status: 'มาแล้ว', statusAt: Date.now(), statusBulk: true });
-    toast(`อัปเดตแล้ว ${old.length} คิว`);
+    const all = Promise.all(old.map(a => save('appointments', { id: a.id, status: 'มาแล้ว', statusAt: Date.now(), statusBulk: true })));
+    if (!await saveNoHang(all, `อัปเดตแล้ว ${old.length} คิว`)) bulk.disabled = false;
   };
   return el('div', { class: 'd-card ap-pend' }, [
     el('div', { class: 'ap-pend-h' }, [
@@ -1068,7 +1105,9 @@ export function openAppointmentForm(existing, dateHint = todayISO(), prefill = {
       if (readOnly) return toast('คิวที่บันทึกแล้วแก้ได้เฉพาะเจ้าของร้าน — ถ้าต้องแก้ กรุณาแจ้งเจ้าของร้าน');
       if (saving) return;
       saving = true;
-      try { await doSave(draft, isNew, m, existing?.id, s); } finally { saving = false; }
+      try { await doSave(draft, isNew, m, existing?.id, s); }
+      catch (err) { saveFailed(err); }
+      finally { saving = false; }
     };
     saveBtn.onclick = saveNow;
     const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -1080,8 +1119,8 @@ export function openAppointmentForm(existing, dateHint = todayISO(), prefill = {
     if (delBtn) delBtn.onclick = async () => {
       if (await confirmDialog('ลบนัดหมายนี้?', { danger: true, okText: 'ลบ' })) {
         // ลบคิว Grooming ที่ผูกกัน (ถ้ามี) ให้หายตามกัน — ไม่ทิ้งคิวค้าง
-        if (existing.linkedGroomingId) await remove('appointments', existing.linkedGroomingId);
-        await remove('appointments', existing.id); m.close(); toast('ลบแล้ว');
+        const ids = [existing.linkedGroomingId, existing.id].filter(Boolean);
+        if (await saveNoHang(Promise.all(ids.map(id => remove('appointments', id))), 'ลบแล้ว')) m.close();
       }
     };
 
@@ -1183,18 +1222,22 @@ async function doSave(draft, isNew, modal, existingId, settings) {
     createdBy: draft.createdBy || currentUser()?.email || '',
   };
 
-  // ── ซิงก์ "คิว Grooming ที่ผูกกัน" ก่อน แล้วค่อยผูก id เข้าใบเล่น ──
-  // ทำคิวกรูมก่อนเพื่อให้ "บันทึกใบเล่นครั้งเดียวจบ" (ไม่ต้อง update ตามหลัง)
-  // firestore.rules อนุญาต create ให้พนักงาน แต่ update/delete เฉพาะเจ้าของร้าน —
-  // ถ้าไป update ใบเล่นทีหลัง พนักงานที่จองใหม่จะโดนบล็อก จึงตั้ง linkedGroomingId ให้ครบก่อนบันทึก
-  if (hasAddOn) {
-    const groomRec = buildCompanionGroom(draft, existingId || '', priorGroomId, settings);
-    rec.linkedGroomingId = await save('appointments', groomRec); // create (ใหม่) หรือ update (คิวเดิม)
-  } else {
-    rec.linkedGroomingId = null; // เผื่อเคยมี add-on แล้วเอาออก — ตัดตัวเชื่อมทิ้ง
-    if (priorGroomId) await remove('appointments', priorGroomId);
-  }
-  await save('appointments', rec);
+  // เน็ตช้า: บอกให้รู้ว่ายังส่งอยู่ · ไม่ปิดฟอร์มก่อนสำเร็จ กันพนักงานจองซ้ำเป็น 2 คิว
+  const slow = setTimeout(() => toast('เน็ตช้า · กำลังบันทึกอยู่ อย่าเพิ่งปิดแอปหรือจองซ้ำ', 4000), SAVE_WAIT_MS);
+  try {
+    // ── ซิงก์ "คิว Grooming ที่ผูกกัน" ก่อน แล้วค่อยผูก id เข้าใบเล่น ──
+    // ทำคิวกรูมก่อนเพื่อให้ "บันทึกใบเล่นครั้งเดียวจบ" (ไม่ต้อง update ตามหลัง)
+    // firestore.rules อนุญาต create ให้พนักงาน แต่ update/delete เฉพาะเจ้าของร้าน —
+    // ถ้าไป update ใบเล่นทีหลัง พนักงานที่จองใหม่จะโดนบล็อก จึงตั้ง linkedGroomingId ให้ครบก่อนบันทึก
+    if (hasAddOn) {
+      const groomRec = buildCompanionGroom(draft, existingId || '', priorGroomId, settings);
+      rec.linkedGroomingId = await save('appointments', groomRec); // create (ใหม่) หรือ update (คิวเดิม)
+    } else {
+      rec.linkedGroomingId = null; // เผื่อเคยมี add-on แล้วเอาออก — ตัดตัวเชื่อมทิ้ง
+      if (priorGroomId) await remove('appointments', priorGroomId);
+    }
+    await save('appointments', rec);
+  } finally { clearTimeout(slow); }
 
   modal.close();
   toast(isNew ? 'จองคิวแล้ว' : 'อัปเดตแล้ว');

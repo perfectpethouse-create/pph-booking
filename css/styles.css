@@ -1134,6 +1134,9 @@ body.modal-open { overflow: hidden; }
   /* เมนูที่ล้นแถบ — ย้ายไปแผ่นเลื่อน ไม่ใช่ซ่อนทิ้ง */
   .navlink.nav-secondary { display: none; }
 
+  /* iPhone ซูมจอเองเมื่อแตะช่องพิมพ์ที่เล็กกว่า 16px แล้วไม่ซูมกลับ (ขอบจอหาย กดไม่ตรงปุ่ม) */
+  input, select, textarea { font-size: 16px; }
+
   /* เว้นที่ให้เนื้อหาไม่ถูกแถบล่างทับ */
   #main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
   /* ป้ายโหมดทดลองต้องลอยเหนือแถบเมนู ไม่ใช่ทับปุ่ม */
@@ -2455,7 +2458,7 @@ body.modal-open { overflow: hidden; }
 .ap-pend-h { margin-bottom: 6px; }
 .ap-pend-h h2 { font-size: 16px; }
 .ap-pend-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 8px; margin: 0 -8px; border-radius: 12px; cursor: pointer; }
-.ap-pend-row:hover { background: var(--fill); }
+@media (hover: hover) { .ap-pend-row:hover { background: var(--fill); } } /* จอสัมผัส: สี hover ค้างหลังแตะ ดูเหมือนปุ่มค้าง */
 .ap-pend-row + .ap-pend-row { border-top: 1px solid var(--hairline-soft); }
 .ap-pend-tx { min-width: 0; }
 .ap-pend-tx b { display: block; font-size: 14px; }
