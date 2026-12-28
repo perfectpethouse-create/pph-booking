@@ -151,7 +151,8 @@ export function buildIntakeSheet(bookingRaw, customers = []) {
 //   ต้องตัดก่อนแตะปุ่ม ไม่ใช่ในจังหวะแตะ เพราะการตัดเป็น async แล้ว print() ต้องอยู่ใน gesture
 // filename: ตั้งชื่อเอกสารชั่วคราว → เบราว์เซอร์ใช้เป็นชื่อไฟล์แนะนำตอน "บันทึกเป็น PDF"
 // ทางออกปิดใบมี 4 ทาง: ปุ่มปิด · ปุ่ม "กลับ" ท้ายใบ · ปุ่ม Esc · ปุ่มย้อนกลับของเครื่อง
-export function printSheet(sheetEl, { filename } = {}) {
+// onPrint: เรียกเมื่อผู้ใช้กดสั่งพิมพ์จริง (เปิดดูเฉย ๆ ไม่เรียก)
+export function printSheet(sheetEl, { filename, onPrint } = {}) {
   const printBtn = el('button', { class: 'btn primary', html: icons.print + ' สั่งพิมพ์ / บันทึก PDF' });
   const closeBtn = el('button', { class: 'btn ghost', html: icons.x + ' ปิด' });
   const backBtn = el('button', { class: 'btn', text: 'กลับ' });
@@ -197,7 +198,7 @@ export function printSheet(sheetEl, { filename } = {}) {
   backBtn.onclick = () => cleanup();
   // สั่งพิมพ์เมื่อผู้ใช้แตะปุ่ม — gesture สดบนใบที่เรนเดอร์+เพนต์เสร็จแล้ว ไม่ปิดใบอัตโนมัติ
   // (เผื่ออยากพิมพ์และบันทึก PDF ต่อเนื่อง — ปิดเองเมื่อเสร็จ)
-  printBtn.onclick = () => window.print();
+  printBtn.onclick = () => { window.print(); onPrint?.(); };
 }
 
 // เปิดใบรับฝากในหน้าต่างพิมพ์ (ผู้ใช้กด "Save as PDF" หรือสั่งพิมพ์ได้)

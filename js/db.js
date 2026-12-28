@@ -82,6 +82,7 @@ const LS = {
   mileageConfig: 'pph_mileage_config', // ข้อมูลบริษัทบนหัวเอกสาร
   contentPosts: 'pph_content_posts', // ปฏิทินโพสต์ของสตูดิโอคอนเทนต์ (ข้อความ + รูปเล็ก)
   contentPhotos: 'pph_content_photos', // รูปโพสต์เต็ม id เดียวกับโพสต์ แยกไว้ไม่ให้ปฏิทินโหลดหนัก
+  counters: 'pph_counters', // เลขรันล่าสุด (doc id 'checkinFile' = เลขแฟ้มใบยืนยันเข้าพัก)
   settings: 'pph_settings',
   user: 'pph_mock_user',
 };
@@ -334,6 +335,34 @@ export async function commit(ops) {
   cols.forEach(c => emit(c, next[c]));
 }
 
+// ออกเลขแฟ้มให้ใบลงทะเบียน (มีเลขแล้วใช้เลขเดิม) → คืนใบล่าสุดจากเซิร์ฟเวอร์ · null = ใบถูกลบไปแล้ว
+// อ่านเลขล่าสุดกับบันทึกใน transaction เดียว สองเครื่องกดพร้อมกันจึงไม่ได้เลขซ้ำ · ออฟไลน์ = โยน error
+export async function issueFileNo(id) {
+  const now = new Date().toISOString();
+  if (MODE === 'firestore') {
+    const { doc, runTransaction } = fb.fsMod;
+    const formRef = doc(fb.store, 'checkinForms', id), cntRef = doc(fb.store, 'counters', 'checkinFile');
+    return runTransaction(fb.store, async (tx) => {
+      const [form, cnt] = await Promise.all([tx.get(formRef), tx.get(cntRef)]);
+      if (!form.exists()) return null;
+      const f = { id, ...form.data() };
+      if (f.fileNo) return f;
+      const fileNo = (cnt.data()?.last || 0) + 1;
+      tx.set(cntRef, { last: fileNo, updatedAt: now });
+      tx.set(formRef, { fileNo, updatedAt: now }, { merge: true });
+      return { ...f, fileNo };
+    });
+  }
+  const f = await getOne('checkinForms', id);
+  if (!f || f.fileNo) return f;
+  const fileNo = ((await getOne('counters', 'checkinFile'))?.last || 0) + 1;
+  await commit([
+    { col: 'counters', id: 'checkinFile', data: { last: fileNo } },
+    { col: 'checkinForms', id, data: { fileNo } },
+  ]);
+  return { ...f, fileNo };
+}
+
 // ─── Settings (เอกสารเดียว) ───
 export async function getSettings() {
   const def = defaultSettings();
@@ -460,6 +489,9 @@ export async function importAll(data) {
   for (const b of (data.bookings || [])) await save('bookings', b);
   for (const c of (data.customers || [])) await save('customers', c);
   for (const f of (data.checkinForms || [])) await save('checkinForms', f);
+  // เลขแฟ้มต้องเดินต่อจากเลขสูงสุดในไฟล์สำรอง ไม่งั้นใบใหม่จะได้เลขซ้ำกับกระดาษเดิม
+  const last = Math.max(0, ...(data.checkinForms || []).map(f => f.fileNo || 0));
+  if (last > ((await getOne('counters', 'checkinFile'))?.last || 0)) await save('counters', { id: 'checkinFile', last });
   for (const f of (data.checkinPhotos || [])) await save('checkinPhotos', f);
   for (const r of (data.bookingRequests || [])) await save('bookingRequests', r);
   // ไฟล์สำรองเก่า (ก่อนมีระบบนัดหมาย) จะไม่มีคีย์นี้ — ข้ามไปเฉยๆ ไม่ใช่ error

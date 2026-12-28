@@ -2,7 +2,8 @@
 // registrations.js — กล่องรับ "ใบลงทะเบียนเข้าพัก" จาก perfectbkk.com/checkin.html
 // ลูกค้ากรอกเองก่อนมาถึง → พนักงานเปิดดูรายละเอียด + กดนำเข้าเป็นลูกค้า/สัตว์เลี้ยง
 // ═══════════════════════════════════════════════════════════════
-import { listen, save, remove, getOne } from './db.js';
+import { listen, save, remove, getOne, issueFileNo } from './db.js';
+import { fileNoText, printKey, printedStale, isNone } from './reg-file.js';
 import { el, toast, openModal, confirmDialog, escapeHtml, getSettings } from './ui.js';
 import { formatDateTH, todayISO, computeBooking, formatBaht, addDaysISO } from './calc.js';
 import { icons, brandLogo } from './icons.js';
@@ -288,7 +289,7 @@ export function renderRegistrations(container) {
   _unsub.forEach(u => u()); _unsub = [];
   let filter = 'all';
 
-  const searchInput = el('input', { type: 'search', placeholder: 'ค้นหารหัสจอง / ชื่อ / เบอร์', style: 'max-width:260px' });
+  const searchInput = el('input', { type: 'search', placeholder: 'ค้นหาเบอร์ / ชื่อ / เลขแฟ้ม / รหัส', style: 'max-width:260px' });
   const statGrid = el('div', { class: 'stat-grid', style: 'margin-bottom:14px' });
   const segWrap = el('div', { class: 'reg-seg', style: 'margin-bottom:14px' });
   const listWrap = el('div', {});
@@ -363,11 +364,13 @@ export function renderRegistrations(container) {
       const shown = bucket === 'past' ? 'checkedout' : stay; // กดเช็คอินไว้แต่เลยวันออกแล้ว
       topPill = { text: STAY_META[shown].label, cls: STAY_META[shown].pill };
     }
+    const no = fileNoText(f);
     const card = el('div', { class: 'card day-guest' + (dupeN ? ' reg-dupe' : '') + (stay === 'cancelled' ? ' reg-cancelled' : ''), style: 'padding:16px 18px' }, [
       el('div', { class: 'li-head' }, [
         el('div', {}, [
+          el('div', { class: 'reg-fno' + (no ? '' : ' none'), text: no || 'ยังไม่มีเลขแฟ้ม' }),
           el('strong', { text: f.name || '-' }),
-          el('span', { class: 'muted', style: 'font-size:12px;margin-left:8px', text: f.phone || '' }),
+          el('span', { class: 'muted', style: 'font-size:13px;margin-left:8px', text: f.phone || '' }),
         ]),
         el('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end' }, [
           topPill ? el('span', { class: 'pill ' + topPill.cls, text: topPill.text }) : null,
@@ -383,7 +386,8 @@ export function renderRegistrations(container) {
       ].filter(Boolean)),
       el('div', { class: 'muted', style: 'font-size:13px;margin-top:4px', text:
         `เข้าพัก ${formatDateTH(f.checkIn)} → ${formatDateTH(f.checkOut)} · สัตว์ ${f.petCount || '?'} ตัว · ส่งเมื่อ ${f.submittedAt ? new Date(f.submittedAt).toLocaleString('th-TH') : '-'}` }),
-    ]);
+      staleNote(f, bucket),
+    ].filter(Boolean));
     card.onclick = () => openDetail(f);
     return card;
   }
@@ -395,7 +399,7 @@ export function renderRegistrations(container) {
     const dupeN = (f) => { const k = dupeKeyOf(f); return (k && count[k] > 1) ? count[k] : 0; };
     const q = searchInput.value.trim().toLowerCase();
     let forms = [..._forms].filter(f =>
-      !q || `${bookingRef(f)} ${f.name || ''} ${f.phone || ''}`.toLowerCase().includes(q));
+      !q || `${fileNoText(f)} ${fileNoText(f).replace('-', '')} ${bookingRef(f)} ${f.name || ''} ${f.phone || ''} ${regNorm(f.phone)}`.toLowerCase().includes(q));
     if (filter !== 'all') forms = forms.filter(f => effectiveBucket(f, today) === filter);
 
     if (!forms.length) {
@@ -435,6 +439,16 @@ export function renderRegistrations(container) {
   _unsub.push(listen('bookings', arr => { _bookings = arr.map(computeBooking); _bookingsLoaded = true; draw(); }));
 }
 
+// กระดาษในแฟ้มไม่ตรงกับข้อมูลล่าสุดแล้ว (อาหาร/ยาอาจเปลี่ยน) → เตือนให้พิมพ์แทนใบเดิม · เช็คเอาท์/ยกเลิกแล้วไม่ต้องเตือน
+function staleNote(f, bucket = effectiveBucket(f, todayISO())) {
+  if (!printedStale(f) || bucket === 'past' || bucket === 'cancelled') return null;
+  const btn = el('button', { class: 'btn', text: 'พิมพ์ใหม่ เลขเดิม' });
+  btn.onclick = (e) => { e.stopPropagation(); printRegistration(f); };
+  return el('div', { class: 'reg-stale' }, [
+    el('span', {}, [el('b', { text: 'ข้อมูลเปลี่ยนหลังพิมพ์' }), document.createTextNode(' ใบในแฟ้มเป็นข้อมูลเก่า')]), btn,
+  ]);
+}
+
 const editedText = (f, withWho) => {
   const who = f.editedBy === 'customer' ? 'ลูกค้า' : 'ร้าน' + (withWho && f.editedBy?.includes('@') ? ` (${f.editedBy})` : '');
   return `แก้ไขล่าสุดโดย${who} เมื่อ ${new Date(f.editedAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}`;
@@ -449,6 +463,9 @@ function openDetail(f) {
 
   const wrap = el('div', {});
   wrap.appendChild(el('h2', { text: `ใบลงทะเบียน — ${owner.fullname || f.name || '-'}` }));
+  if (f.fileNo) wrap.appendChild(el('p', { class: 'reg-fno', text: `เลขแฟ้ม ${fileNoText(f)}` }));
+  const stale = staleNote(f);
+  if (stale) wrap.appendChild(stale);
   const editBtn = el('button', { class: 'btn', text: 'แก้ไขข้อมูล' });
   wrap.appendChild(el('div', { class: 'row', style: 'align-items:center;margin-bottom:12px' }, [
     editBtn,
@@ -645,16 +662,67 @@ export function startIdPhotoCleanup() {
   }, { orderBy: null, synced: true });
 }
 
-// พิมพ์ใบยืนยันเข้าพัก (ให้ลูกค้าเซ็นรับทราบ) — ใช้ทั้งในหน้ารายละเอียดและปุ่มลัดหน้างานวันนี้
+// พิมพ์ใบยืนยันเข้าพัก (ให้ลูกค้าเซ็นรับทราบ) — ทุกปุ่มพิมพ์ต้องผ่านตรงนี้ เพราะเป็นจุดออกเลขแฟ้ม
+let _printing = false;
 export async function printRegistration(form) {
-  const f = await withPhotos(form);
-  const opts = { signOwner: f.signOwner, signStaff: f.signStaff, intakePhoto: f.intakePhoto, signedAt: f.signedAt };
-  printSheet(buildRegSheet(f, parseRaw(f), opts), { filename: `ใบยืนยันเข้าพัก-${bookingRef(f)}` });
+  if (_printing) return; // กดซ้ำระหว่างรอเน็ต = เปิดใบซ้อน
+  _printing = true;
+  try {
+    let latest = form;
+    try {
+      const wait = new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000));
+      latest = await Promise.race([issueFileNo(form.id), wait]) || form; // ได้ใบล่าสุดจากเซิร์ฟเวอร์มาพิมพ์ด้วย
+    } catch (e) { // ออกเลขไม่ได้ต้องยังพิมพ์รับน้องเข้าพักได้
+      console.error(e);
+      if (!form.fileNo) toast('ออกเลขแฟ้มไม่ได้ ใบนี้จะเว้นช่องเลขไว้ · ต่อเน็ตแล้วพิมพ์ใหม่เพื่อรับเลข', 5000);
+    }
+    const f = await withPhotos(latest);
+    const revised = !!f.printedRev || printedStale(f);
+    const opts = { signOwner: f.signOwner, signStaff: f.signStaff, intakePhoto: f.intakePhoto, signedAt: f.signedAt, revised };
+    printSheet(buildRegSheet(f, parseRaw(f), opts), {
+      filename: `ใบยืนยันเข้าพัก-${bookingRef(f)}`,
+      // จำว่ากระดาษใบล่าสุดพิมพ์จากข้อมูลชุดไหน — ไม่ await เพราะเน็ตถูกตัดอยู่ ส่งเองตอนปิดใบ
+      onPrint: () => { save('checkinForms', { id: f.id, printedKey: printKey(f), printedRev: revised }).catch(console.error); },
+    });
+  } finally { _printing = false; }
 }
 
 // ── ใบยืนยันข้อมูลการเข้าพัก (พิมพ์ให้ลูกค้า + พี่เลี้ยงเซ็นตอนรับเข้า) ──
 // ใช้คลาส .intake-* ร่วมกับใบรับฝาก → พิมพ์ผ่าน @media print เดิมได้เลย
 // opts.signOwner / opts.signStaff / opts.intakePhoto = data-URL รูป (โหมดเซ็นดิจิทัล) ถ้ามี
+// กรอบการดูแลของน้อง 1 ตัวบนสุดของใบ → คืน keys ที่แสดงแล้ว ใบส่วนล่างจะได้ไม่ซ้ำ
+const CARE_RISK = /ไม่ชอบสัตว์อื่น|ก้าวร้าว|โรคประจำตัว|การรักษา/; // ตัวเลือกในฟอร์มที่พี่เลี้ยงต้องระวัง
+function careBox(p, i) {
+  const keys = ['meals', 'feedTime', 'amount', 'food', 'foodBrand', 'medication', 'supplements', 'allergyFlag', 'allergyList',
+    'disease', 'stressTriggers', 'behaviors', 'behaviorNote'];
+  const big = (label, v) => el('div', {}, [el('small', { text: label }), el('div', { class: 'big', text: v || 'ลูกค้าไม่ได้ระบุ' })]);
+  const line = (label, v) => el('div', { class: 'care-l' + (isNone(v) ? '' : ' warn') }, [el('b', { text: label }), el('span', { text: v })]);
+  const med = (k, tag) => {
+    const v = fmtVal(p[k]).trim();
+    return v && !isNone(v) ? el('div', { class: 'care-med' }, [el('b', { text: tag }), el('span', { class: 'big', text: v })])
+      : el('div', { class: 'care-none', text: `${PET_LABELS[k]}: ${v || 'ลูกค้าไม่ได้ระบุ'}` });
+  };
+  const foods = [p.food, p.foodBrand].map(fmtVal).filter(Boolean).join(' · ');
+  const risky = ['health', 'temperament', 'socialize'].filter(k => CARE_RISK.test(fmtVal(p[k])));
+  const allergy = fmtVal(p.allergyList).trim() || fmtVal(p.allergyFlag);
+  const box = el('div', { class: 'care' }, [
+    el('h3', { html: `${isCat(p.species) ? icons.cat : icons.dog} ${escapeHtml(p.name || `สัตว์ตัวที่ ${i + 1}`)}` }),
+    el('div', { class: 'care-b' }, [
+      el('div', { class: 'care-f' }, [
+        big(`เวลาให้อาหาร${p.meals ? ` (${fmtVal(p.meals)})` : ''}`, fmtVal(p.feedTime)),
+        big('ปริมาณต่อมื้อ', fmtVal(p.amount)),
+      ]),
+      foods ? el('div', { class: 'care-l' }, [el('b', { text: 'อาหาร' }), el('span', { text: foods })]) : null,
+      med('medication', 'มียา'),
+      med('supplements', 'ยา/วิตามิน'),
+      line('แพ้/ห้ามกิน', allergy || 'ลูกค้าไม่ได้ระบุ'),
+      ...[...risky, 'disease', 'stressTriggers', 'behaviors', 'behaviorNote'].filter(k => fmtVal(p[k]).trim())
+        .map(k => line(PET_LABELS[k], fmtVal(p[k]))),
+    ].filter(Boolean)),
+  ]);
+  return { box, keys: [...keys, ...risky] };
+}
+
 function buildRegSheet(f, d, opts = {}) {
   const owner = d.owner || {};
   const stay = d.stay || {};
@@ -683,10 +751,27 @@ function buildRegSheet(f, d, opts = {}) {
     el('div', { class: 'intake-meta intake-meta-qr' }, [
       qrHtml ? el('div', { class: 'reg-qr', html: qrHtml }) : null,
       el('div', {}, [
-        el('div', {}, [el('span', { class: 'reg-ref', text: ref })]),
+        el('div', { class: 'reg-no', text: fileNoText(f) || 'เลขแฟ้ม ..........' }),
+        el('div', { class: 'reg-no-ref', text: ref }),
+        el('div', { class: 'reg-no-stay', text: `เข้าพัก ${formatDateTH(stay.checkin)} – ${formatDateTH(stay.checkout)}` }),
         el('div', { text: `วันที่พิมพ์: ${formatDateTH(new Date().toISOString().slice(0, 10))}` }),
       ]),
     ].filter(Boolean)),
+  ]));
+
+  if (opts.revised) sheet.appendChild(el('div', { class: 'reg-rev' }, [
+    el('b', { text: 'ฉบับแก้ไข' }),
+    el('span', { text: `${f.editedAt ? `${f.editedBy === 'customer' ? 'ลูกค้า' : 'ร้าน'}แก้ข้อมูลเมื่อ ${new Date(f.editedAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }).replace(',', '')} น. ` : ''}ใช้ใบนี้แทนใบเดิม${f.fileNo ? `เลข ${fileNoText(f)}` : ''}` }),
+  ]));
+
+  // ── สิ่งที่พี่เลี้ยงต้องรู้ก่อน: อาหาร ยา ข้อควรระวัง ของน้องแต่ละตัว + คำขอพิเศษ ──
+  const caredKeys = pets.map((p, i) => {
+    const { box, keys } = careBox(p, i);
+    sheet.appendChild(box);
+    return keys;
+  });
+  if (hasVal(stay.specialRequest)) sheet.appendChild(el('div', { class: 'care-req' }, [
+    el('b', { text: 'คำขอพิเศษจากลูกค้า' }), el('span', { text: stay.specialRequest }),
   ]));
 
   // ── ข้อมูลเจ้าของ ──
@@ -700,18 +785,17 @@ function buildRegSheet(f, d, opts = {}) {
   const stayBox = el('div', { class: 'intake-box' }, [el('h3', { text: 'การเข้าพัก' })]);
   stayBox.appendChild(irow('Check-in', `${formatDateTH(stay.checkin)} ${stay.checkinTime || ''}`.trim()));
   stayBox.appendChild(irow('Check-out', `${formatDateTH(stay.checkout)} ${stay.checkoutTime || ''}`.trim()));
-  if (hasVal(stay.specialRequest)) stayBox.appendChild(irow('คำขอพิเศษ', stay.specialRequest));
   sheet.appendChild(stayBox);
 
-  // ── ข้อมูลสัตว์แต่ละตัว (เน้นโรค/ยา/อาหารที่แพ้/สิ่งที่ทำให้เครียด) ──
+  // ── ข้อมูลสัตว์แต่ละตัว ส่วนที่ไม่ได้อยู่ในกรอบบนสุด ──
   pets.forEach((p, i) => {
     const cat = isCat(p.species);
-    const box = el('div', { class: 'intake-box' }, [
+    const box = el('div', { class: 'intake-box reg-rest' }, [
       el('h3', { html: `${cat ? icons.cat : icons.dog} ${escapeHtml(p.name || `สัตว์ตัวที่ ${i + 1}`)}` }),
     ]);
-    const shown = new Set(['name']);
+    const shown = new Set(['name', ...caredKeys[i]]);
     PET_SECTIONS.forEach(sec => {
-      const rows = sec.keys.filter(k => hasVal(p[k])).map(k => {
+      const rows = sec.keys.filter(k => hasVal(p[k]) && !shown.has(k)).map(k => {
         shown.add(k);
         const val = k === 'vaccineDate' ? formatDateTH(p[k]) : fmtVal(p[k]);
         return irow(PET_LABELS[k] || k, val, PET_CRITICAL.has(k));
@@ -927,7 +1011,7 @@ function openSignPad(f, d) {
     Object.assign(f, opts);
     m.close();
     toast('บันทึกลายเซ็นแล้ว');
-    printSheet(buildRegSheet(f, d, opts), { filename: `ใบยืนยันเข้าพัก-${bookingRef(f)}` });
+    await printRegistration(f);
   };
 }
 
