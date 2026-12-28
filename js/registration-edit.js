@@ -21,13 +21,13 @@ const OPT = {
   temperament: ['เชื่องและเป็นมิตร / Friendly', 'ขี้อาย/ตกใจง่าย / Shy', 'ชอบเล่น / Playful', 'เฉื่อยชา / Calm', 'ก้าวร้าว / Aggressive', 'ไม่แน่นอน / Unpredictable'],
   socialize: ['เข้ากันได้ดี / Gets Along Well', 'พอทนได้ / Tolerates', 'ไม่ชอบสัตว์อื่น / Dislikes Others'],
   behaviors: ['เห่า/ร้องมาก / Excessive Barking', 'ชอบขุดคุ้ย / Digging', 'พยายามหนี / Escape Artist', 'กลัวเสียงดัง / Noise Phobia', 'แยกตัวไม่ได้ / Separation Anxiety', 'ชอบกินสิ่งของ / Chews Non-food'],
-  meals: ['1 มื้อ / 1 Meal', '2 มื้อ / 2 Meals', '3 มื้อ / 3 Meals', 'ให้ตลอดวัน / Free Feeding'],
+  meals: ['2 มื้อ / 2 Meals', '3 มื้อ / 3 Meals', '4 มื้อ / 4 Meals'],
   allergyFlag: ['ไม่มี / None', 'มี (โปรดระบุ) / Yes'],
   room: ['ห้อง Cozy', 'ห้อง Deluxe', 'ห้อง VIP'],
   items: ['อาหาร / Food', 'ขนม / Treats', 'ยา / Medication', 'ของเล่น / Toys', 'ที่นอน / Bedding', 'เสื้อผ้า / Clothing', 'อุปกรณ์พิเศษ / Special Equipment'],
 };
 const MULTI = new Set(['temperament', 'behaviors', 'items']);
-const OTHER = new Set(['species', 'room', 'behaviors']); // ช่องที่ฟอร์มลูกค้ามี "อื่นๆ"
+const OTHER = new Set(['species', 'room', 'behaviors', 'meals']); // ช่องที่ฟอร์มลูกค้ามี "อื่นๆ"
 const LONG = new Set(['address', 'specialRequest', 'disease', 'medication', 'stressTriggers', 'behaviorNote', 'allergyList', 'supplements', 'itemsDetail']);
 const TYPES = { phone: 'tel', emgPhone: 'tel', email: 'email', checkin: 'date', checkout: 'date', vaccineDate: 'date', checkinTime: 'time', checkoutTime: 'time' };
 const PHOTO_FIELDS = ['petPhotos', 'idPhoto', 'signOwner'];
