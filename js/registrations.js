@@ -91,12 +91,6 @@ function bookingRef(f) {
   return `PPH-${p(t.getFullYear() % 100)}${p(t.getMonth() + 1)}${p(t.getDate())}-${p(t.getHours())}${p(t.getMinutes())}`;
 }
 
-// เช็คลิสต์ "รับเข้า" — ช่องให้พนักงานกา/กรอกตอนลูกค้ามาถึงจริง (ไม่ใช่ข้อมูลจากฟอร์ม)
-const INTAKE_CHECK_ITEMS = [
-  'ปลอกคอ / สายจูง', 'ของเล่น', 'ที่นอน / ผ้าห่ม',
-  'อาหารที่นำมาเอง', 'ยา / วิตามิน', 'ชามอาหาร / น้ำ', 'อื่นๆ',
-];
-
 // ── จัดกลุ่มใบเช็คอินตาม "สถานะการเข้าพัก" (คำนวณจากวันที่ ไม่แตะข้อมูล) ──
 // ใช้ตรรกะวันเดียวกับ dashboard.js: checkIn <= today < checkOut = กำลังพัก
 const regNorm = (t) => (t || '').replace(/\D/g, '');
@@ -830,20 +824,6 @@ function buildRegSheet(f, d, opts = {}) {
       ].filter(Boolean)),
     ]));
   }
-
-  // ── เช็คลิสต์รับเข้า (พนักงานกรอกตอนลูกค้ามาถึงจริง) ──
-  const checkBox = el('div', { class: 'intake-box' }, [el('h3', { text: 'บันทึกตอนรับเข้า (เจ้าหน้าที่กรอก)' })]);
-  checkBox.appendChild(el('div', { class: 'intake-check-fill' }, [
-    el('span', { text: 'น้ำหนักจริง' }), el('span', { class: 'blank' }), el('span', { text: 'กก.' }),
-    el('span', { text: 'สภาพร่างกายโดยรวม' }), el('span', { class: 'blank grow' }),
-  ]));
-  checkBox.appendChild(el('div', { class: 'intake-check-note', text: 'ของที่ลูกค้าฝากมาด้วย:' }));
-  const grid = el('div', { class: 'intake-check-grid' });
-  INTAKE_CHECK_ITEMS.forEach(it => grid.appendChild(el('div', { class: 'intake-check-line' }, [
-    el('span', { class: 'box', text: '☐' }), el('span', { text: it }),
-  ])));
-  checkBox.appendChild(grid);
-  sheet.appendChild(checkBox);
 
   // ── ภาพสัตว์ตอนรับเข้า (แสดงเฉพาะใบที่แนบรูปตอนเซ็นบนจอ · ไม่มีรูปไม่ต้องเว้นช่องว่าง) ──
   if (opts.intakePhoto) {

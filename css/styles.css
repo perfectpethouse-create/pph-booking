@@ -993,15 +993,6 @@ body.modal-open { overflow: hidden; }
 .intake-row.crit .k { color: #B30000; font-weight: 700; }
 .intake-row.crit .v { color: #B30000; font-weight: 700; }
 
-/* ── ใบยืนยัน: บันทึกตอนรับเข้า (ช่องว่างให้พนักงานกรอก + เช็คลิสต์ของฝาก) ── */
-.intake-check-fill { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; font-size: 12px; margin: 2px 0 8px; }
-.intake-check-fill .blank { border-bottom: 1px solid #999; min-width: 60px; align-self: flex-end; height: 14px; }
-.intake-check-fill .blank.grow { flex: 1 1 160px; }
-.intake-check-note { font-size: 12px; color: #555; margin-bottom: 4px; }
-.intake-check-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 16px; }
-.intake-check-line { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.intake-check-line .box { font-size: 15px; line-height: 1; }
-
 /* ── ใบยืนยัน: ข้อความยืนยันเหนือช่องเซ็น ── */
 .intake-confirm { font-size: 12px; font-weight: 600; margin: 14px 0 4px; break-inside: avoid; }
 
@@ -1113,8 +1104,6 @@ body.modal-open { overflow: hidden; }
   }
   /* ใบยืนยัน: บีบส่วนบันทึกรับเข้า/ยืนยัน ให้กระชับเท่าส่วนอื่น */
   .intake-row.crit .k, .intake-row.crit .v { color: #B30000; }
-  .intake-check-fill, .intake-check-note, .intake-check-line { font-size: 9.5px; }
-  .intake-check-grid { gap: 2px 12px; }
   .intake-confirm { font-size: 9.5px; margin: 8px 0 3px; }
   .reg-ref { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .reg-qr { width: 60px; height: 60px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
